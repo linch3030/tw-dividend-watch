@@ -1,0 +1,1061 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090e1b">
+  <link rel="icon" href="data:,">
+  <title>台股選股小幫手</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090e1b;
+      --panel: #111a2b;
+      --line: #253149;
+      --muted: #8290a8;
+      --text: #edf2fb;
+      --green: #64d9a1;
+      --blue: #79aaff;
+      --red: #fb8e9b;
+      --amber: #f1c979;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      background: radial-gradient(ellipse at 12% -20%, #1b2b4d 0, transparent 38%), var(--bg);
+      color: var(--text);
+      font: 15px/1.5 "Segoe UI", "Microsoft JhengHei", sans-serif;
+    }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    .shell { max-width: 1500px; margin: 0 auto; padding: 30px 26px 52px; }
+    .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 20px; }
+    .eyebrow { color: var(--blue); font-size: 12px; font-weight: 700; letter-spacing: .14em; }
+    h1 { margin: 5px 0 4px; font-size: clamp(25px, 4vw, 35px); letter-spacing: -.03em; }
+    h2 { margin: 0; font-size: 19px; }
+    h3 { margin: 0; font-size: 16px; }
+    .subtitle, .muted { color: var(--muted); }
+    .subtitle { margin: 0; }
+    .clock { text-align: right; color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .clock strong { display: block; color: var(--text); font-size: 16px; }
+    .panel, .market-card { border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(145deg, #141e30, #101827); }
+    .market-card { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 18px 22px; margin-bottom: 14px; }
+    .market-card .label, .stat-label { color: var(--muted); font-size: 13px; }
+    .market-number { margin-top: 2px; font-size: clamp(25px, 4vw, 34px); font-weight: 750; font-variant-numeric: tabular-nums; }
+    .market-change { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .market-meta { color: var(--muted); font-size: 12px; text-align: right; }
+    .notice { margin: 0 0 17px; padding: 12px 15px; border: 1px solid #695532; border-radius: 11px; background: #282216; color: #f0d7a1; font-size: 13px; }
+    .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 17px; }
+    .stat { padding: 13px 17px; border: 1px solid var(--line); border-radius: 12px; background: #111a2b; }
+    .stat-value { margin-top: 3px; font-size: 20px; font-weight: 700; }
+    .panel { overflow: hidden; margin-bottom: 18px; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+    .panel-head p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 37px; padding: 7px 12px; border: 1px solid #34435d; border-radius: 9px; background: #1a263b; cursor: pointer; }
+    .button:hover { border-color: #6386c1; background: #22324d; }
+    .button.primary { border-color: #477be1; background: #3267cb; color: white; }
+    .button.danger { color: #ffb1b8; }
+    .button:disabled { cursor: wait; opacity: .65; }
+    .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 11px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+    .filters label { display: grid; gap: 4px; color: #cbd4e2; font-size: 12px; }
+    input { width: 130px; min-height: 36px; padding: 7px 9px; border: 1px solid #34435d; border-radius: 8px; outline: none; background: #0c1422; color: var(--text); }
+    input:focus { border-color: #6b97ed; box-shadow: 0 0 0 3px #477be133; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th { padding: 11px 13px; color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+    td { padding: 12px 13px; border-top: 1px solid #202b40; vertical-align: middle; white-space: nowrap; }
+    tbody tr:hover { background: #ffffff08; }
+    .sort-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+    .sort-button:hover { color: var(--text); }
+    .ticker-button { padding: 0; border: 0; background: none; color: #9cbcff; font-size: 15px; font-weight: 750; cursor: pointer; }
+    .ticker-note { margin-top: 2px; color: var(--muted); font-size: 11px; }
+    .season-tag { display: inline-flex; margin-left: 7px; padding: 2px 6px; border: 1px solid #34435d; border-radius: 99px; font-size: 10px; font-weight: 600; vertical-align: 1px; }
+    .season-tag.below { border-color: #695532; background: #282216; color: #f0d7a1; }
+    .season-tag.above { border-color: #28533e; background: #153528; color: #9de7bf; }
+    .amount { font-variant-numeric: tabular-nums; font-weight: 650; }
+    .positive { color: var(--red); }
+    .negative { color: var(--green); }
+    .row-actions { display: flex; gap: 6px; }
+    .small-button { padding: 4px 8px; border: 1px solid #34435d; border-radius: 7px; background: #1a263b; font-size: 11px; cursor: pointer; }
+    .small-button:hover { border-color: #6386c1; }
+    .empty { padding: 25px; color: var(--muted); text-align: center; }
+    .source-line { color: var(--muted); font-size: 11px; }
+    .footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; color: var(--muted); font-size: 12px; }
+    .analysis-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 14px; padding: 16px; }
+    .subpanel { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 11px; background: #0e1727; }
+    .subpanel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+    .subpanel-head p { margin: 3px 0 0; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin: 0 16px; }
+    .metric { padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #0e1727; }
+    .metric span { display: block; color: var(--muted); font-size: 11px; }
+    .metric strong { display: block; margin-top: 4px; font-size: 16px; font-variant-numeric: tabular-nums; }
+    #price-chart { display: block; width: 100%; height: 300px; }
+    .chart-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; color: var(--muted); font-size: 11px; }
+    .legend-swatch { display: inline-block; width: 11px; height: 3px; margin-right: 5px; vertical-align: middle; background: var(--blue); }
+    .legend-swatch.ma20 { background: var(--amber); }
+    .legend-swatch.ma60 { background: #c28bff; }
+    .detail-table th, .detail-table td { padding: 8px 9px; }
+    .summary { display: grid; gap: 7px; margin: 14px 16px 17px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: #0e1727; }
+    .summary p { margin: 0; }
+    dialog { width: min(420px, calc(100% - 28px)); padding: 0; border: 1px solid #34435d; border-radius: 15px; background: #111a2b; color: var(--text); box-shadow: 0 25px 80px #000b; }
+    dialog::backdrop { background: #050914bb; backdrop-filter: blur(3px); }
+    .dialog-head { display: flex; justify-content: space-between; align-items: center; padding: 17px 19px; border-bottom: 1px solid var(--line); }
+    .dialog-body { display: grid; gap: 13px; padding: 18px 19px 19px; }
+    .dialog-body label { display: grid; gap: 6px; color: #cbd4e2; font-size: 13px; }
+    .dialog-body input { width: 100%; }
+    .form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .error { color: #ffb1b8; font-size: 12px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 850px) {
+      .analysis-grid { grid-template-columns: 1fr; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 650px) {
+      .shell { padding: 21px 13px 36px; }
+      .topbar { flex-direction: column; }
+      .clock { text-align: left; }
+      .market-card { align-items: flex-start; flex-direction: column; padding: 15px; }
+      .market-meta { text-align: left; }
+      .stats { grid-template-columns: 1fr; gap: 8px; }
+      .panel-head { align-items: flex-start; flex-direction: column; padding: 15px; }
+      .filters { align-items: stretch; }
+      .filters label, input { width: 100%; }
+      .analysis-grid { padding: 10px; }
+      #price-chart { height: 230px; }
+      .footer { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">TAIWAN STOCK WATCH</div>
+        <h1>台股選股小幫手</h1>
+        <p class="subtitle">公開市場資料整理工具，不提供買賣建議。</p>
+      </div>
+      <div class="clock">
+        <strong id="local-time">--</strong>
+        台灣時間 · 預定每個交易日 15:00 更新
+      </div>
+    </header>
+
+    <section class="market-card" aria-label="加權指數">
+      <div>
+        <div class="label" id="market-name">發行量加權股價指數</div>
+        <div class="market-number" id="market-close">讀取中</div>
+      </div>
+      <div>
+        <div class="market-change" id="market-change">--</div>
+        <div class="market-meta" id="market-meta">等待市場資料</div>
+      </div>
+    </section>
+
+    <aside class="notice" role="note">
+      僅整理證交所與 FinMind 公開資料，不提供投資或買賣建議；不會下單，也不會連結任何券商帳戶。公開資料可能延遲或暫時無法取得。
+    </aside>
+
+    <section class="stats" aria-label="資料狀態">
+      <article class="stat">
+        <div class="stat-label">目前自選股</div>
+        <div class="stat-value" id="stat-symbol-count">0 檔</div>
+      </article>
+      <article class="stat">
+        <div class="stat-label">資料日期與更新來源</div>
+        <div class="stat-value" id="stat-data-status">讀取中</div>
+      </article>
+    </section>
+
+    <section class="panel" aria-labelledby="watchlist-title">
+      <div class="panel-head">
+        <div>
+          <h2 id="watchlist-title">我的自選股</h2>
+          <p>收盤價、漲跌幅、本益比、殖利率、本年與前一年現金配息及季線狀態；配息單位為元／股（ETF 為元／單位）。自選清單只保存在這個瀏覽器。</p>
+        </div>
+        <div class="actions">
+          <button class="button" id="refresh-button" type="button">↻ 重新載入</button>
+          <button class="button primary" id="add-button" type="button">＋ 新增股票</button>
+        </div>
+      </div>
+      <form class="filters" id="filter-form">
+        <label>殖利率至少 (%)<input id="filter-yield" type="number" step="0.1" min="0" placeholder="不限"></label>
+        <label>本益比至多<input id="filter-pe" type="number" step="0.1" min="0" placeholder="不限"></label>
+        <label>外資連續買超至少 (日)<input id="filter-streak" type="number" step="1" min="0" placeholder="不限"></label>
+        <button class="button" type="reset">清除篩選</button>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col"><button class="sort-button" data-sort="symbol">代號 / 名稱 ↕</button></th>
+              <th scope="col"><button class="sort-button" data-sort="close">收盤價 ↕</button></th>
+              <th scope="col"><button class="sort-button" data-sort="change_pct">漲跌幅 ↕</button></th>
+              <th scope="col"><button class="sort-button" data-sort="pe">本益比 ↕</button></th>
+              <th scope="col"><button class="sort-button" data-sort="dividend_yield">殖利率 ↕</button></th>
+              <th scope="col"><button class="sort-button" id="current-dividend-heading" data-sort="dividend_current">本年配息 ↕</button></th>
+              <th scope="col"><button class="sort-button" id="previous-dividend-heading" data-sort="dividend_previous">前一年配息 ↕</button></th>
+              <th scope="col"><button class="sort-button" data-sort="foreign_5d_net">外資近 5 日淨買超 ↕</button></th>
+              <th scope="col"><button class="sort-button" data-sort="streak">外資連買日數 ↕</button></th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody id="watchlist">
+            <tr><td class="empty" colspan="10">正在載入資料…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="source-line" id="watchlist-source" style="padding:10px 14px"></div>
+    </section>
+
+    <section class="panel" id="analysis" aria-labelledby="analysis-title" hidden>
+      <div class="panel-head">
+        <div>
+          <h2 id="analysis-title">個股分析</h2>
+          <p id="analysis-subtitle">選擇自選股查看資料</p>
+        </div>
+        <button class="button" id="close-analysis" type="button">關閉分析</button>
+      </div>
+      <div class="metrics" id="analysis-metrics"></div>
+      <div class="analysis-grid">
+        <section class="subpanel">
+          <div class="subpanel-head">
+            <div>
+              <h3>K 線與均線</h3>
+              <p class="source-line" id="chart-source"></p>
+            </div>
+          </div>
+          <canvas id="price-chart" role="img" aria-label="股票日 K 線圖，含 20 日及 60 日均線"></canvas>
+          <div class="chart-legend">
+            <span><i class="legend-swatch"></i>收盤價</span>
+            <span><i class="legend-swatch ma20"></i>20 日均線</span>
+            <span><i class="legend-swatch ma60"></i>60 日均線</span>
+            <span class="positive">紅漲</span><span class="negative">綠跌</span>
+          </div>
+        </section>
+        <section class="subpanel">
+          <div class="subpanel-head">
+            <div>
+              <h3>三大法人近五日買賣超</h3>
+              <p class="source-line" id="institutional-source"></p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="detail-table">
+              <thead><tr><th>日期</th><th>外資 (張)</th><th>投信 (張)</th><th>自營商 (張)</th></tr></thead>
+              <tbody id="institutional-rows"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="analysis-grid" style="padding-top:0">
+        <section class="subpanel">
+          <div class="subpanel-head">
+            <div>
+              <h3>近四季 EPS</h3>
+              <p class="source-line" id="eps-source"></p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="detail-table">
+              <thead><tr><th>季度</th><th>EPS (元)</th></tr></thead>
+              <tbody id="eps-rows"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="subpanel">
+          <h3>資料觀察</h3>
+          <p class="source-line">以下三句只摘要頁面上的公開數據，不產生買賣建議。</p>
+          <div class="summary" id="analysis-summary"></div>
+        </section>
+      </div>
+    </section>
+
+    <div class="footer">
+      <span id="updated-label">雲端市場資料尚未載入</span>
+      <span>紅漲綠跌 · 時間均以台灣時間顯示</span>
+    </div>
+  </main>
+
+  <dialog id="add-dialog">
+    <form class="dialog-body" id="add-form">
+      <div class="dialog-head" style="margin:-18px -19px 0">
+        <h2>新增台股</h2>
+        <button class="button" id="cancel-add" type="button">關閉</button>
+      </div>
+      <label for="new-symbol">股票代號
+        <input id="new-symbol" name="symbol" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="例如 2330 或 0050" required>
+      </label>
+      <p class="source-line">新增的股票資料會從 FinMind 公開 API 讀取；自選清單只保存在此瀏覽器。</p>
+      <div class="error" id="add-error" role="alert"></div>
+      <div class="form-actions"><button class="button primary" id="submit-add" type="submit">載入並加入</button></div>
+    </form>
+  </dialog>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const STORAGE_KEY = "tw-dividend-watch.symbols.v1";
+      const FINMIND_API = "https://api.finmindtrade.com/api/v4/data";
+      const FINMIND_SOURCE = "FinMind 公開資料";
+      const DEFAULT_SYMBOLS = ["2330", "2317", "2454", "0050", "0056"];
+      const watchlistBody = document.getElementById("watchlist");
+      const analysisPanel = document.getElementById("analysis");
+      const addDialog = document.getElementById("add-dialog");
+      let cloudSymbols = [...DEFAULT_SYMBOLS];
+      let cloudData = {};
+      let sourceLabels = {};
+      let marketIndex = null;
+      let dataDate = null;
+      let dividendYears = [];
+      let symbols = [...DEFAULT_SYMBOLS];
+      let dynamicData = new Map();
+      let sortKey = "symbol";
+      let sortDirection = 1;
+      let selectedAnalysis = null;
+      let renderToken = 0;
+
+      function number(value) {
+        if (value === null || value === undefined || value === "" || value === "-") return null;
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : null;
+      }
+
+      function fmt(value, digits = 2) {
+        const parsed = number(value);
+        return parsed === null ? "—" : new Intl.NumberFormat("zh-TW", {
+          minimumFractionDigits: digits,
+          maximumFractionDigits: digits
+        }).format(parsed);
+      }
+
+      function signed(value, digits = 2) {
+        const parsed = number(value);
+        if (parsed === null) return "—";
+        return `${parsed > 0 ? "+" : ""}${fmt(parsed, digits)}`;
+      }
+
+      function classForChange(value) {
+        const parsed = number(value);
+        return parsed === null || parsed === 0 ? "" : parsed > 0 ? "positive" : "negative";
+      }
+
+      function setText(id, text) {
+        document.getElementById(id).textContent = text;
+      }
+
+      function sourceLine(label, date) {
+        return `來源：${label || "資料來源未提供"} · 日期：${date || "—"}`;
+      }
+
+      function taiwanDate() {
+        const parts = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit"
+        }).formatToParts(new Date());
+        const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+        return `${values.year}-${values.month}-${values.day}`;
+      }
+
+      function startDate(daysAgo) {
+        const day = new Date();
+        day.setDate(day.getDate() - daysAgo);
+        return day.toISOString().slice(0, 10);
+      }
+
+      function validSymbol(value) {
+        return typeof value === "string" && /^\d{4,6}$/.test(value);
+      }
+
+      function loadSavedSymbols() {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved === null) return [...cloudSymbols];
+        const parsed = JSON.parse(saved);
+        if (!Array.isArray(parsed) || parsed.some(item => !validSymbol(item))) {
+          throw new Error("瀏覽器內的自選股清單格式不正確，請清除此網站的本機儲存資料後重試。");
+        }
+        return [...new Set(parsed)];
+      }
+
+      function saveSymbols(nextSymbols = symbols) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(nextSymbols));
+        } catch (error) {
+          throw new Error(`無法儲存自選股清單：${error.message}`);
+        }
+      }
+
+      function makeCell(text, className = "") {
+        const cell = document.createElement("td");
+        cell.textContent = text;
+        if (className) cell.className = className;
+        return cell;
+      }
+
+      function currentStreak(data) {
+        const daily = [...(data?.institutional || [])].sort((a, b) => b.date.localeCompare(a.date));
+        let count = 0;
+        for (const item of daily) {
+          if (number(item.foreign) > 0) count += 1;
+          else break;
+        }
+        return count;
+      }
+
+      function annualDividend(data, year) {
+        return number(data.annual_dividends?.[String(year)]);
+      }
+
+      function seasonStatus(data) {
+        const history = data.price_history || [];
+        const index = history.length - 1;
+        const close = number(data.quote?.close);
+        const average = movingAverage(history, index, 60);
+        if (close === null || average === null || close === average) return null;
+        return close < average ? "below" : "above";
+      }
+
+      function getCloudSymbol(symbol) {
+        return cloudData[symbol] || null;
+      }
+
+      async function requestFinMind(dataset, symbol, from) {
+        const query = new URLSearchParams({ dataset, data_id: symbol, start_date: from });
+        const response = await fetch(`${FINMIND_API}?${query}`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`${dataset} 回應 HTTP ${response.status}`);
+        const payload = await response.json();
+        if (payload.status !== 200 || !Array.isArray(payload.data)) {
+          throw new Error(`${dataset} 資料錯誤：${payload.msg || "無法讀取資料"}`);
+        }
+        return payload.data;
+      }
+
+      function mapFinMindPrices(rows) {
+        return rows.filter(row => row && /^\d{4}-\d{2}-\d{2}$/.test(row.date))
+          .map(row => ({
+            date: row.date,
+            open: number(row.open),
+            high: number(row.max),
+            low: number(row.min),
+            close: number(row.close),
+            change: number(row.spread)
+          }))
+          .filter(row => row.close !== null)
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .slice(-120);
+      }
+
+      function mapFinMindInstitutional(rows) {
+        const days = new Map();
+        for (const row of rows) {
+          if (!row || typeof row.date !== "string") continue;
+          const item = days.get(row.date) || { date: row.date, foreign: 0, investment_trust: 0, dealer: 0 };
+          const buy = number(row.buy);
+          const sell = number(row.sell);
+          if (buy === null || sell === null) continue;
+          const net = buy - sell;
+          if (row.name === "Foreign_Investor") item.foreign += net;
+          else if (row.name === "Investment_Trust") item.investment_trust += net;
+          else if (row.name === "Dealer_self" || row.name === "Dealer_Hedging") item.dealer += net;
+          days.set(row.date, item);
+        }
+        return [...days.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-5);
+      }
+
+      function trailingEtfYield(rows, close, marketDate) {
+        if (!rows.length || !Number.isFinite(close) || close <= 0) return null;
+        const cutoff = new Date(`${marketDate}T00:00:00Z`);
+        cutoff.setUTCDate(cutoff.getUTCDate() - 365);
+        const cutoffDate = cutoff.toISOString().slice(0, 10);
+        const distributions = rows
+          .filter(row => row?.stock_or_cache_dividend === "息"
+            && row.date > cutoffDate && row.date <= marketDate)
+          .map(row => number(row.stock_and_cache_dividend))
+          .filter(value => value !== null && value >= 0);
+        return distributions.length
+          ? distributions.reduce((sum, value) => sum + value, 0) / close * 100
+          : null;
+      }
+
+      function mapAnnualCashDividends(rows, years) {
+        const totals = Object.fromEntries(years.map(year => [String(year), 0]));
+        for (const row of rows) {
+          if (row?.stock_or_cache_dividend !== "息") continue;
+          if (typeof row.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) {
+            throw new Error("FinMind 配息資料缺少有效除息日。");
+          }
+          const year = String(Number(row.date.slice(0, 4)));
+          if (!Object.hasOwn(totals, year)) continue;
+          const amount = number(row.stock_and_cache_dividend);
+          if (amount === null || amount < 0) {
+            throw new Error(`FinMind ${row.date} 的現金配息金額無效。`);
+          }
+          totals[year] += amount;
+        }
+        return totals;
+      }
+
+      async function loadDynamicSymbol(symbol) {
+        if (dynamicData.has(symbol)) return dynamicData.get(symbol);
+        const [priceRows, valuationRows, institutionalRows, financialRows] = await Promise.all([
+          requestFinMind("TaiwanStockPrice", symbol, startDate(200)),
+          requestFinMind("TaiwanStockPER", symbol, startDate(30)),
+          requestFinMind("TaiwanStockInstitutionalInvestorsBuySell", symbol, startDate(30)),
+          requestFinMind("TaiwanStockFinancialStatements", symbol, startDate(365 * 2))
+        ]);
+        const history = mapFinMindPrices(priceRows);
+        if (!history.length) throw new Error(`${symbol} 查無有效股價資料，未加入自選股。`);
+        const latest = history[history.length - 1];
+        const previous = history.length > 1 ? history[history.length - 2].close : null;
+        const reportYear = Number(latest.date.slice(0, 4));
+        const dividendPeriod = [reportYear, reportYear - 1];
+        const dividendRows = await requestFinMind(
+          "TaiwanStockDividendResult", symbol, `${reportYear - 1}-01-01`
+        );
+        const annualDividends = mapAnnualCashDividends(dividendRows, dividendPeriod);
+        const valuation = valuationRows.filter(row => row && row.date <= latest.date)
+          .sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+        const isEtf = symbol.startsWith("00");
+        let dividendYield = number(valuation?.dividend_yield);
+        if (isEtf && dividendYield === null) {
+          dividendYield = trailingEtfYield(dividendRows, latest.close, latest.date);
+        }
+        const eps = financialRows.filter(row => row && String(row.type).toUpperCase() === "EPS")
+          .map(row => ({ date: row.date, value: number(row.value) }))
+          .filter(row => row.value !== null)
+          .sort((a, b) => a.date.localeCompare(b.date)).slice(-4);
+        const institutional = mapFinMindInstitutional(institutionalRows);
+        const result = {
+          name: symbol,
+          quote: {
+            date: latest.date,
+            close: latest.close,
+            change: latest.change,
+            change_pct: latest.change !== null && previous
+              ? latest.change / previous * 100
+              : null
+          },
+          valuation: {
+            pe: number(valuation?.PER),
+            pe_applicability: isEtf ? "不適用" : null,
+            dividend_yield: dividendYield,
+            yield_method: isEtf ? "近12個月現金配息合計／收盤價" : null,
+            date: valuation?.date || latest.date
+          },
+          foreign_5d_net: institutional.length
+            ? institutional.reduce((sum, item) => sum + item.foreign, 0)
+            : null,
+          foreign_5d_days: institutional.length,
+          annual_dividends: annualDividends,
+          price_history: history,
+          institutional,
+          eps,
+          source: FINMIND_SOURCE
+        };
+        dynamicData.set(symbol, result);
+        return result;
+      }
+
+      async function getSymbolData(symbol) {
+        return getCloudSymbol(symbol) || loadDynamicSymbol(symbol);
+      }
+
+      function renderMarket() {
+        if (!marketIndex) {
+          setText("market-close", "目前無資料");
+          setText("market-change", "—");
+          setText("market-meta", "TWSE 指數資料尚未載入");
+          return;
+        }
+        setText("market-name", marketIndex.name || "發行量加權股價指數");
+        setText("market-close", fmt(marketIndex.close, 2));
+        const changeText = `${signed(marketIndex.change, 2)} 點（${signed(marketIndex.change_pct, 2)}%）`;
+        setText("market-change", changeText);
+        document.getElementById("market-change").className = `market-change ${classForChange(marketIndex.change)}`;
+        setText("market-meta", sourceLine(sourceLabels.market_index, marketIndex.date));
+      }
+
+      function sortValue(data, key, symbol) {
+        if (key === "symbol") return symbol;
+        if (key === "close") return number(data.quote?.close);
+        if (key === "change_pct") return number(data.quote?.change_pct);
+        if (key === "pe") return number(data.valuation?.pe);
+        if (key === "dividend_yield") return number(data.valuation?.dividend_yield);
+        if (key === "dividend_current") return annualDividend(data, dividendYears[0]);
+        if (key === "dividend_previous") return annualDividend(data, dividendYears[1]);
+        if (key === "foreign_5d_net") return number(data.foreign_5d_net);
+        if (key === "streak") return currentStreak(data);
+        return null;
+      }
+
+      function rowPassesFilters(data) {
+        const minYield = number(document.getElementById("filter-yield").value);
+        const maxPe = number(document.getElementById("filter-pe").value);
+        const minStreak = number(document.getElementById("filter-streak").value);
+        const yieldValue = number(data.valuation?.dividend_yield);
+        const peValue = number(data.valuation?.pe);
+        if (minYield !== null && (yieldValue === null || yieldValue < minYield)) return false;
+        if (maxPe !== null && (peValue === null || peValue > maxPe)) return false;
+        if (minStreak !== null && currentStreak(data) < minStreak) return false;
+        return true;
+      }
+
+      function formatForeignShares(shares) {
+        const parsed = number(shares);
+        if (parsed === null) return "—";
+        const lots = parsed / 1000;
+        return `${lots > 0 ? "+" : ""}${fmt(lots, 1)} 張`;
+      }
+
+      async function renderWatchlist() {
+        const token = ++renderToken;
+        setText("stat-symbol-count", `${symbols.length} 檔`);
+        watchlistBody.replaceChildren();
+        if (symbols.length === 0) {
+          watchlistBody.append(makeCell("自選清單目前沒有股票。", "empty"));
+          watchlistBody.lastElementChild.colSpan = 10;
+          return;
+        }
+        const results = await Promise.all(symbols.map(async symbol => {
+          try {
+            return { symbol, data: await getSymbolData(symbol), error: null };
+          } catch (error) {
+            console.error(`無法載入 ${symbol} 的市場資料：`, error);
+            return { symbol, data: null, error };
+          }
+        }));
+        if (token !== renderToken) return;
+        const rows = results.filter(result => result.data && rowPassesFilters(result.data));
+        rows.sort((a, b) => {
+          const left = sortValue(a.data, sortKey, a.symbol);
+          const right = sortValue(b.data, sortKey, b.symbol);
+          if (left === null || left === undefined) return 1;
+          if (right === null || right === undefined) return -1;
+          return (typeof left === "string" ? left.localeCompare(right) : left - right) * sortDirection;
+        });
+        for (const { symbol, data } of rows) {
+          const row = document.createElement("tr");
+          const tickerCell = document.createElement("td");
+          const tickerButton = document.createElement("button");
+          tickerButton.className = "ticker-button";
+          tickerButton.type = "button";
+          tickerButton.textContent = symbol;
+          tickerButton.addEventListener("click", () => openAnalysis(symbol, data));
+          const season = seasonStatus(data);
+          if (season) {
+            const seasonTag = document.createElement("span");
+            seasonTag.className = `season-tag ${season}`;
+            seasonTag.textContent = season === "below" ? "跌破季線" : "站上季線";
+            tickerCell.append(seasonTag);
+          }
+          const name = document.createElement("div");
+          name.className = "ticker-note";
+          name.textContent = `${data.name || symbol} · 資料日 ${data.quote?.date || "—"}`;
+          tickerCell.append(tickerButton, name);
+          row.append(tickerCell);
+          row.append(makeCell(fmt(data.quote?.close), "amount"));
+          row.append(makeCell(
+            data.quote?.change_pct === null || data.quote?.change_pct === undefined
+              ? "—"
+              : `${signed(data.quote.change_pct)}%`,
+            `amount ${classForChange(data.quote?.change_pct)}`
+          ));
+          row.append(makeCell(
+            data.valuation?.pe === null
+              ? data.valuation?.pe_applicability || "—"
+              : fmt(data.valuation?.pe),
+            "amount"
+          ));
+          row.append(makeCell(
+            data.valuation?.dividend_yield === null ? "—" : `${fmt(data.valuation?.dividend_yield)}%`,
+            "amount"
+          ));
+          row.append(makeCell(fmt(annualDividend(data, dividendYears[0])), "amount"));
+          row.append(makeCell(fmt(annualDividend(data, dividendYears[1])), "amount"));
+          row.append(makeCell(formatForeignShares(data.foreign_5d_net), "amount"));
+          row.append(makeCell(`${currentStreak(data)} 日`, "amount"));
+          const actions = document.createElement("td");
+          const remove = document.createElement("button");
+          remove.className = "small-button";
+          remove.type = "button";
+          remove.textContent = "移除";
+          remove.setAttribute("aria-label", `從自選股移除 ${symbol}`);
+          remove.addEventListener("click", () => removeSymbol(symbol));
+          actions.append(remove);
+          row.append(actions);
+          watchlistBody.append(row);
+        }
+        for (const { symbol, error } of results.filter(result => result.error)) {
+          const row = document.createElement("tr");
+          const cell = makeCell(`${symbol}：資料載入失敗 — ${error.message}`, "empty");
+          cell.colSpan = 10;
+          row.append(cell);
+          watchlistBody.append(row);
+        }
+        if (rows.length === 0) {
+          if (!results.some(item => item.error)) {
+            const row = document.createElement("tr");
+            const cell = makeCell("沒有符合篩選條件的股票。", "empty");
+            cell.colSpan = 10;
+            row.append(cell);
+            watchlistBody.append(row);
+          }
+        }
+        setText("stat-data-status", `${dataDate || "個別資料"} · 來源依欄位標示`);
+        setText(
+          "watchlist-source",
+          `收盤價／漲跌：${sourceLabels.prices || FINMIND_SOURCE}；` +
+          `本益比／殖利率：${sourceLabels.valuation || FINMIND_SOURCE}；` +
+          `年度現金配息：${sourceLabels.dividends || FINMIND_SOURCE}；` +
+          `外資近五日：${sourceLabels.institutional || FINMIND_SOURCE}。` +
+          `ETF 殖利率為近12個月現金配息合計／收盤價計算值，本益比不適用。` +
+          `資料日期標示於各列；新增股票由 FinMind 公開 API 載入。`
+        );
+      }
+
+      function movingAverage(history, index, period) {
+        if (index + 1 < period) return null;
+        let total = 0;
+        for (let cursor = index - period + 1; cursor <= index; cursor += 1) {
+          total += history[cursor].close;
+        }
+        return total / period;
+      }
+
+      function drawChart(history) {
+        const canvas = document.getElementById("price-chart");
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("此瀏覽器無法繪製 K 線圖。");
+        const rect = canvas.getBoundingClientRect();
+        const ratio = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.floor(rect.width * ratio));
+        canvas.height = Math.max(1, Math.floor(rect.height * ratio));
+        context.scale(ratio, ratio);
+        const width = rect.width;
+        const height = rect.height;
+        context.clearRect(0, 0, width, height);
+        if (!history.length) {
+          context.fillStyle = "#8290a8";
+          context.fillText("尚無 K 線資料", 12, 24);
+          return;
+        }
+        const visible = history.slice(-90);
+        const values = visible.flatMap(item => [item.high, item.low, item.close]).filter(Number.isFinite);
+        let min = Math.min(...values);
+        let max = Math.max(...values);
+        const pad = (max - min) * 0.08 || max * 0.02 || 1;
+        min -= pad;
+        max += pad;
+        const margin = { top: 12, right: 56, bottom: 24, left: 8 };
+        const plotWidth = width - margin.left - margin.right;
+        const plotHeight = height - margin.top - margin.bottom;
+        const x = index => margin.left + (index + 0.5) * plotWidth / visible.length;
+        const y = value => margin.top + (max - value) * plotHeight / (max - min);
+
+        context.font = "10px Segoe UI, sans-serif";
+        context.textAlign = "left";
+        for (let line = 0; line <= 4; line += 1) {
+          const value = min + (max - min) * line / 4;
+          const yy = y(value);
+          context.strokeStyle = "#253149";
+          context.beginPath();
+          context.moveTo(margin.left, yy);
+          context.lineTo(width - margin.right, yy);
+          context.stroke();
+          context.fillStyle = "#8290a8";
+          context.fillText(fmt(value, 0), width - margin.right + 6, yy + 3);
+        }
+
+        const candleWidth = Math.max(2, Math.min(9, plotWidth / visible.length * 0.58));
+        visible.forEach((item, index) => {
+          if (item.high === null || item.low === null || item.open === null) return;
+          const rising = item.close >= item.open;
+          const color = rising ? "#fb8e9b" : "#64d9a1";
+          const center = x(index);
+          context.strokeStyle = color;
+          context.fillStyle = color;
+          context.beginPath();
+          context.moveTo(center, y(item.high));
+          context.lineTo(center, y(item.low));
+          context.stroke();
+          const top = y(Math.max(item.open, item.close));
+          const bottom = y(Math.min(item.open, item.close));
+          context.fillRect(center - candleWidth / 2, top, candleWidth, Math.max(1, bottom - top));
+        });
+
+        for (const [period, color] of [[20, "#f1c979"], [60, "#c28bff"]]) {
+          context.strokeStyle = color;
+          context.lineWidth = 1.5;
+          context.beginPath();
+          let started = false;
+          visible.forEach((item, index) => {
+            const fullIndex = history.length - visible.length + index;
+            const average = movingAverage(history, fullIndex, period);
+            if (average === null) return;
+            if (!started) {
+              context.moveTo(x(index), y(average));
+              started = true;
+            } else {
+              context.lineTo(x(index), y(average));
+            }
+          });
+          context.stroke();
+        }
+        context.fillStyle = "#8290a8";
+        context.textAlign = "left";
+        context.fillText(visible[0].date, margin.left, height - 5);
+        context.textAlign = "right";
+        context.fillText(visible[visible.length - 1].date, width - margin.right, height - 5);
+      }
+
+      function renderInstitutional(data, source) {
+        const body = document.getElementById("institutional-rows");
+        body.replaceChildren();
+        const daily = [...(data.institutional || [])].sort((a, b) => b.date.localeCompare(a.date));
+        for (const item of daily) {
+          const row = document.createElement("tr");
+          row.append(makeCell(item.date));
+          row.append(makeCell(formatForeignShares(item.foreign), classForChange(item.foreign)));
+          row.append(makeCell(formatForeignShares(item.investment_trust), classForChange(item.investment_trust)));
+          row.append(makeCell(formatForeignShares(item.dealer), classForChange(item.dealer)));
+          body.append(row);
+        }
+        if (!daily.length) {
+          const row = document.createElement("tr");
+          const cell = makeCell("目前沒有法人資料。");
+          cell.colSpan = 4;
+          row.append(cell);
+          body.append(row);
+        }
+        setText("institutional-source", sourceLine(source, data.quote?.date));
+      }
+
+      function renderEps(data, source) {
+        const body = document.getElementById("eps-rows");
+        body.replaceChildren();
+        for (const item of [...(data.eps || [])].reverse()) {
+          const row = document.createElement("tr");
+          row.append(makeCell(item.date));
+          row.append(makeCell(fmt(item.value, 2), "amount"));
+          body.append(row);
+        }
+        if (!data.eps?.length) {
+          const row = document.createElement("tr");
+          const cell = makeCell("目前沒有 EPS 資料。");
+          cell.colSpan = 2;
+          row.append(cell);
+          body.append(row);
+        }
+        const latest = data.eps?.[data.eps.length - 1];
+        setText("eps-source", sourceLine(source, latest?.date));
+      }
+
+      function renderSummary(data) {
+        const summary = document.getElementById("analysis-summary");
+        summary.replaceChildren();
+        const quote = data.quote || {};
+        const history = data.price_history || [];
+        const latestIndex = history.length - 1;
+        const ma20 = latestIndex >= 19 ? movingAverage(history, latestIndex, 20) : null;
+        const ma60 = latestIndex >= 59 ? movingAverage(history, latestIndex, 60) : null;
+        const firstSentence = number(quote.close) === null
+          ? "目前沒有可用的收盤價與漲跌幅資料。"
+          : `截至 ${quote.date} 收盤價為 ${fmt(quote.close)} 元，當日漲跌 ${signed(quote.change_pct)}%。`;
+        let secondSentence = "歷史 K 線資料不足，暫時無法比較 20 日與 60 日均線。";
+        if (ma20 !== null && ma60 !== null) {
+          secondSentence = `收盤價${quote.close >= ma20 ? "高於" : "低於"}20 日均線（${fmt(ma20)} 元），${quote.close >= ma60 ? "高於" : "低於"}60 日均線（${fmt(ma60)} 元）。`;
+        }
+        const latestEps = data.eps?.[data.eps.length - 1];
+        const pe = number(data.valuation?.pe);
+        const yieldValue = number(data.valuation?.dividend_yield);
+        const fundamentals = [
+          latestEps ? `最近一期（${latestEps.date}）單季 EPS ${fmt(latestEps.value)} 元` : "最近一期單季 EPS 尚無資料",
+          pe !== null ? `本益比 ${fmt(pe)} 倍` : data.valuation?.pe_applicability || "本益比尚無資料",
+          yieldValue !== null ? `殖利率 ${fmt(yieldValue)}%` : "殖利率尚無資料"
+        ];
+        const sentences = [firstSentence, secondSentence, `${fundamentals.join("；")}。`];
+        for (const sentence of sentences) {
+          const paragraph = document.createElement("p");
+          paragraph.textContent = sentence;
+          summary.append(paragraph);
+        }
+      }
+
+      function openAnalysis(symbol, data) {
+        selectedAnalysis = { symbol, data };
+        const source = data.source || sourceLabels.prices || "TWSE 公開資料";
+        setText("analysis-title", `${symbol} ${data.name && data.name !== symbol ? data.name : ""}`.trim());
+        setText("analysis-subtitle", `個股資料 · ${data.quote?.date || "日期未提供"}`);
+        const metrics = document.getElementById("analysis-metrics");
+        metrics.replaceChildren();
+        const items = [
+          ["收盤價", `${fmt(data.quote?.close)} 元`],
+          ["漲跌幅", data.quote?.change_pct == null ? "—" : `${signed(data.quote.change_pct)}%`],
+          ["本益比", data.valuation?.pe == null
+            ? data.valuation?.pe_applicability || "—"
+            : `${fmt(data.valuation.pe)} 倍`],
+          ["殖利率", data.valuation?.dividend_yield == null ? "—" : `${fmt(data.valuation.dividend_yield)}%`]
+        ];
+        for (const [label, value] of items) {
+          const card = document.createElement("div");
+          card.className = "metric";
+          const title = document.createElement("span");
+          title.textContent = label;
+          const metric = document.createElement("strong");
+          metric.textContent = value;
+          card.append(title, metric);
+          metrics.append(card);
+        }
+        setText("chart-source", sourceLine(source, data.quote?.date));
+        setText("institutional-source", sourceLine(source, data.quote?.date));
+        renderInstitutional(data, data.source || sourceLabels.institutional || source);
+        renderEps(data, data.source || sourceLabels.eps || FINMIND_SOURCE);
+        renderSummary(data);
+        analysisPanel.hidden = false;
+        drawChart(data.price_history || []);
+        analysisPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      async function removeSymbol(symbol) {
+        const nextSymbols = symbols.filter(item => item !== symbol);
+        try {
+          saveSymbols(nextSymbols);
+        } catch (error) {
+          alert(error.message);
+          return;
+        }
+        symbols = nextSymbols;
+        if (selectedAnalysis?.symbol === symbol) analysisPanel.hidden = true;
+        await renderWatchlist();
+      }
+
+      async function addSymbol(event) {
+        event.preventDefault();
+        const input = document.getElementById("new-symbol");
+        const errorElement = document.getElementById("add-error");
+        const button = document.getElementById("submit-add");
+        const symbol = input.value.trim();
+        errorElement.textContent = "";
+        if (!validSymbol(symbol)) {
+          errorElement.textContent = "請輸入 4 至 6 位數字股票代號。";
+          return;
+        }
+        if (symbols.includes(symbol)) {
+          errorElement.textContent = `${symbol} 已在自選清單中。`;
+          return;
+        }
+        button.disabled = true;
+        button.textContent = "讀取資料中…";
+        try {
+          await getSymbolData(symbol);
+          const nextSymbols = [...symbols, symbol];
+          saveSymbols(nextSymbols);
+          symbols = nextSymbols;
+          addDialog.close();
+          input.value = "";
+          await renderWatchlist();
+        } catch (error) {
+          console.error(`無法新增 ${symbol}：`, error);
+          errorElement.textContent = error.message;
+        } finally {
+          button.disabled = false;
+          button.textContent = "載入並加入";
+        }
+      }
+
+      async function loadCloudData() {
+        const button = document.getElementById("refresh-button");
+        button.disabled = true;
+        button.textContent = "載入中…";
+        try {
+          const [watchlistResponse, marketResponse] = await Promise.all([
+            fetch("data/watchlist.json", { cache: "no-store" }),
+            fetch("data/market.json", { cache: "no-store" })
+          ]);
+          if (!watchlistResponse.ok) throw new Error(`watchlist.json 回應 HTTP ${watchlistResponse.status}`);
+          if (!marketResponse.ok) throw new Error(`market.json 回應 HTTP ${marketResponse.status}`);
+          const [watchlistPayload, marketPayload] = await Promise.all([
+            watchlistResponse.json(), marketResponse.json()
+          ]);
+          if (!Array.isArray(watchlistPayload.symbols) || !marketPayload.symbols || typeof marketPayload.symbols !== "object") {
+            throw new Error("市場資料格式不正確。");
+          }
+          cloudSymbols = [...new Set(watchlistPayload.symbols.map(String))];
+          cloudData = marketPayload.symbols;
+          sourceLabels = marketPayload.sources || {};
+          marketIndex = marketPayload.market_index || null;
+          dataDate = marketPayload.data_date || null;
+          const reportYear = Number((dataDate || taiwanDate()).slice(0, 4));
+          dividendYears = Array.isArray(marketPayload.dividend_years)
+            && marketPayload.dividend_years.length === 2
+            && marketPayload.dividend_years.every(Number.isInteger)
+            ? marketPayload.dividend_years
+            : [reportYear, reportYear - 1];
+          setText("current-dividend-heading", `${dividendYears[0]} 本年配息 ↕`);
+          setText("previous-dividend-heading", `${dividendYears[1]} 前一年配息 ↕`);
+          symbols = loadSavedSymbols();
+          dynamicData.clear();
+          renderMarket();
+          setText("updated-label", marketPayload.updated_at
+            ? `資料日期 ${dataDate || "—"} · 更新時間 ${new Intl.DateTimeFormat("zh-TW", {
+              timeZone: "Asia/Taipei", dateStyle: "medium", timeStyle: "short"
+            }).format(new Date(marketPayload.updated_at))}`
+            : "市場資料尚未更新；請稍後重新載入或執行更新工作流程。");
+          await renderWatchlist();
+        } catch (error) {
+          console.error("無法載入台股市場資料：", error);
+          setText("market-close", "資料載入失敗");
+          setText("market-meta", error.message);
+          setText("stat-data-status", "載入失敗");
+          setText("updated-label", `請確認網站以 HTTP 開啟，並確認 data/ 檔案可讀取。錯誤：${error.message}`);
+          const row = document.createElement("tr");
+          const cell = makeCell(`市場資料載入失敗：${error.message}`, "empty");
+          cell.colSpan = 10;
+          row.append(cell);
+          watchlistBody.replaceChildren(row);
+        } finally {
+          button.disabled = false;
+          button.textContent = "↻ 重新載入";
+        }
+      }
+
+      function updateClock() {
+        setText("local-time", new Intl.DateTimeFormat("zh-TW", {
+          timeZone: "Asia/Taipei", dateStyle: "medium", timeStyle: "short"
+        }).format(new Date()));
+      }
+
+      document.getElementById("refresh-button").addEventListener("click", loadCloudData);
+      document.getElementById("add-button").addEventListener("click", () => {
+        document.getElementById("add-error").textContent = "";
+        addDialog.showModal();
+        document.getElementById("new-symbol").focus();
+      });
+      document.getElementById("cancel-add").addEventListener("click", () => addDialog.close());
+      document.getElementById("add-form").addEventListener("submit", addSymbol);
+      document.getElementById("filter-form").addEventListener("input", renderWatchlist);
+      document.getElementById("filter-form").addEventListener("reset", () => window.setTimeout(renderWatchlist, 0));
+      document.getElementById("close-analysis").addEventListener("click", () => {
+        analysisPanel.hidden = true;
+        selectedAnalysis = null;
+      });
+      document.querySelectorAll(".sort-button").forEach(button => {
+        button.addEventListener("click", () => {
+          const key = button.dataset.sort;
+          sortDirection = sortKey === key ? -sortDirection : 1;
+          sortKey = key;
+          renderWatchlist();
+        });
+      });
+      window.addEventListener("resize", () => {
+        if (selectedAnalysis) drawChart(selectedAnalysis.data.price_history || []);
+      });
+      updateClock();
+      window.setInterval(updateClock, 60_000);
+      loadCloudData();
+    })();
+  </script>
+</body>
+</html>

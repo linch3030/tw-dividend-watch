@@ -1,1 +1,55 @@
-# tw-dividend-watch
+# 台股選股小幫手
+
+以 GitHub Pages 發布的台股公開資料整理網站。首頁顯示加權指數與自選股收盤價、漲跌幅、本益比、殖利率、當年與前一年現金配息、季線狀態及近五個交易日外資買賣超；個股分析提供日 K 線、20／60 日均線、三大法人近五日資料與近四季 EPS。
+
+> 本站僅整理公開資料，不提供投資或買賣建議，不會下單，也不連結券商帳戶。公開資料可能延遲、變更或暫時無法使用。
+
+## 自選股
+
+預設清單為 `2330`、`2317`、`2454`、`0050`、`0056`，設定在 [`data/watchlist.json`](data/watchlist.json)。網站上的新增與移除只會儲存在目前瀏覽器，不會修改 GitHub 上的預設清單。新增其他代號時，頁面會直接讀取 FinMind 公開 API；其資料日期與來源會顯示在頁面。
+
+## 資料來源與更新
+
+- **每日價格與指數：** 證交所公開資料（`STOCK_DAY`、`MI_INDEX`）。
+- **本益比與殖利率：** 證交所公開資料（`BWIBBU_ALL`）。
+- **法人買賣超：** 證交所公開資料（`T86`），單位為股；網站以張顯示。
+- **季度 EPS：** FinMind 公開資料（`TaiwanStockFinancialStatements`）。
+- **年度配息：** FinMind 公開資料（`TaiwanStockDividendResult`），只加總現金配息，按除息日年份顯示當年與前一年金額。
+- **ETF 殖利率：** 0050、0056 等 ETF 以近 12 個月現金配息合計除以最新收盤價計算，並標示為計算值；ETF 本益比標示為不適用。
+- **其他新增自選股：** 頁面透過 FinMind 公開 API 載入，不需要 API Token。
+
+[`scripts/update_market.py`](scripts/update_market.py) 會更新 [`data/market.json`](data/market.json)。GitHub Actions 工作流程位於 [`.github/workflows/publish-market.yml`](.github/workflows/publish-market.yml)，預定週一至週五台灣時間 15:00 執行（GitHub 排程可能延遲；休市日保留上一個交易日資料）。推送程式或頁面修改時只會部署網站，不會額外抓取資料；也可從 GitHub **Actions → Update Taiwan market data and publish site → Run workflow** 手動更新。
+
+第一次設定 GitHub Pages 時，請在專案 **Settings → Pages** 將發布來源設為 **GitHub Actions**。詳細步驟見 [`DEPLOY.md`](DEPLOY.md)。
+
+## 本機預覽、更新與測試
+
+需安裝 Python。在專案根目錄執行：
+
+```powershell
+py -m pip install -r requirements.txt
+py -m http.server 8000
+```
+
+使用瀏覽器開啟 <http://localhost:8000/>。請用 HTTP 網址預覽，不要直接以 `file://` 開啟。
+
+更新本機資料：
+
+```powershell
+py scripts/update_market.py
+```
+
+執行測試：
+
+```powershell
+py -m unittest discover -s tests -v
+```
+
+## 專案檔案
+
+- [`index.html`](index.html)：網站介面、篩選、排序與個股分析。
+- [`data/watchlist.json`](data/watchlist.json)：預設自選清單。
+- [`data/market.json`](data/market.json)：最近一次更新的市場資料。
+- [`scripts/update_market.py`](scripts/update_market.py)：抓取、解析及儲存公開資料。
+- [`.github/workflows/publish-market.yml`](.github/workflows/publish-market.yml)：排程更新與 GitHub Pages 部署。
+- [`DEPLOY.md`](DEPLOY.md)：GitHub Pages 初始設定說明。
