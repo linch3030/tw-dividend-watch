@@ -464,7 +464,9 @@
       }
 
       function currentStreak(data) {
-        const daily = [...(data?.institutional || [])].sort((a, b) => b.date.localeCompare(a.date));
+        const institutional = data?.institutional || [];
+        if (!institutional.length) return number(data?.foreign_streak) ?? 0;
+        const daily = [...institutional].sort((a, b) => b.date.localeCompare(a.date));
         let count = 0;
         for (const item of daily) {
           if (number(item.foreign) > 0) count += 1;
@@ -488,6 +490,32 @@
 
       function getCloudSymbol(symbol) {
         return cloudData[symbol] || null;
+      }
+
+      function mapScreenerSymbol(data) {
+        return {
+          name: data.name || data.symbol,
+          quote: {
+            date: screenerDate,
+            close: data.close,
+            change_pct: data.change_pct
+          },
+          valuation: {
+            pe: data.pe,
+            pe_applicability: data.is_etf ? "不適用" : null,
+            dividend_yield: data.dividend_yield,
+            date: screenerDate
+          },
+          foreign_5d_net: data.foreign_5d_net,
+          foreign_5d_days: screenerTradingDates.length,
+          foreign_streak: data.foreign_streak,
+          annual_dividends: {},
+          price_history: [],
+          institutional: [],
+          eps: [],
+          source: "全市場篩選快照（TWSE／TPEx）",
+          screener_snapshot: true
+        };
       }
 
       async function requestFinMind(dataset, symbol, from) {
@@ -628,7 +656,16 @@
       }
 
       async function getSymbolData(symbol) {
-        return getCloudSymbol(symbol) || loadDynamicSymbol(symbol);
+        const cloudSymbol = getCloudSymbol(symbol);
+        if (cloudSymbol) return cloudSymbol;
+        if (dynamicData.has(symbol)) return dynamicData.get(symbol);
+        const screenerSymbol = screenerStocks.find(item => item.symbol === symbol);
+        if (screenerSymbol) {
+          const snapshot = mapScreenerSymbol(screenerSymbol);
+          dynamicData.set(symbol, snapshot);
+          return snapshot;
+        }
+        return loadDynamicSymbol(symbol);
       }
 
       async function openScreenerAnalysis(symbol) {
@@ -761,7 +798,9 @@
           }
           const name = document.createElement("div");
           name.className = "ticker-note";
-          name.textContent = `${data.name || symbol} · 資料日 ${data.quote?.date || "—"}`;
+          name.textContent =
+            `${data.name || symbol} · 資料日 ${data.quote?.date || "—"}` +
+            `${data.screener_snapshot ? " · 篩選快照" : ""}`;
           tickerCell.append(tickerButton, name);
           row.append(tickerCell);
           row.append(makeCell(fmt(data.quote?.close), "amount"));
@@ -820,7 +859,7 @@
           `年度現金配息：${sourceLabels.dividends || FINMIND_SOURCE}；` +
           `外資近五日：${sourceLabels.institutional || FINMIND_SOURCE}。` +
           `ETF 殖利率為近12個月現金配息合計／收盤價計算值，本益比不適用。` +
-          `資料日期標示於各列；新增股票由 FinMind 公開 API 載入。`
+          `資料日期標示於各列；由篩選區加入的股票使用全市場快照，手動新增未收錄股票則由 FinMind 載入。`
         );
       }
 
@@ -1097,7 +1136,11 @@
         selectedAnalysis = { symbol, data };
         const source = data.source || sourceLabels.prices || "TWSE 公開資料";
         setText("analysis-title", `${symbol} ${data.name && data.name !== symbol ? data.name : ""}`.trim());
-        setText("analysis-subtitle", `個股資料 · ${data.quote?.date || "日期未提供"}`);
+        setText(
+          "analysis-subtitle",
+          `個股資料 · ${data.quote?.date || "日期未提供"}` +
+          `${data.screener_snapshot ? " · 篩選快照（無歷史 K 線、法人明細與 EPS）" : ""}`
+        );
         const metrics = document.getElementById("analysis-metrics");
         metrics.replaceChildren();
         const items = [
@@ -1212,6 +1255,7 @@
             : [];
           screenerLoaded = true;
           renderScreener();
+          if (Object.keys(cloudData).length) await renderWatchlist();
         } catch (error) {
           console.error("無法載入全市場篩選資料：", error);
           screenerBody.replaceChildren();
