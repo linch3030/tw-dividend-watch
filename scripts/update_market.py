@@ -21,7 +21,11 @@ truststore.inject_into_ssl()
 ROOT = Path(__file__).resolve().parents[1]
 WATCHLIST_PATH = ROOT / "data" / "watchlist.json"
 OUTPUT_PATH = ROOT / "data" / "market.json"
+SCREENER_OUTPUT_PATH = ROOT / "data" / "screener.json"
 TWSE_BASE = "https://www.twse.com.tw/rwd/zh"
+TWSE_OPENAPI_BASE = "https://openapi.twse.com.tw/v1"
+TPEX_OPENAPI_BASE = "https://www.tpex.org.tw/openapi/v1"
+TPEX_BASE = "https://www.tpex.org.tw/www/zh-tw"
 FINMIND_URL = "https://api.finmindtrade.com/api/v4/data"
 TAIPEI = ZoneInfo("Asia/Taipei")
 TIMEOUT_SECONDS = 30
@@ -31,12 +35,18 @@ class UpdateError(RuntimeError):
     """Raised when a public market data response is unavailable or invalid."""
 
 
-def fetch_json(url: str) -> dict[str, Any]:
+def fetch_json_payload(
+    url: str,
+    data: bytes | None = None,
+    extra_headers: dict[str, str] | None = None,
+) -> Any:
     request = Request(
         url,
+        data=data,
         headers={
             "User-Agent": "tw-dividend-watch/1.0",
             "Accept": "application/json",
+            **(extra_headers or {}),
         },
     )
     try:
@@ -44,8 +54,31 @@ def fetch_json(url: str) -> dict[str, Any]:
             payload = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise UpdateError(f"Unable to read public data from {url}: {error}") from error
+    return payload
+
+
+def fetch_json(url: str) -> dict[str, Any]:
+    payload = fetch_json_payload(url)
     if not isinstance(payload, dict):
         raise UpdateError(f"Invalid JSON object returned by {url}")
+    return payload
+
+
+def fetch_json_list(url: str) -> list[Any]:
+    payload = fetch_json_payload(url)
+    if not isinstance(payload, list):
+        raise UpdateError(f"Invalid JSON array returned by {url}")
+    return payload
+
+
+def fetch_json_post_list(url: str, data: dict[str, str]) -> list[Any]:
+    payload = fetch_json_payload(
+        url,
+        urlencode(data).encode("utf-8"),
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    if not isinstance(payload, list):
+        raise UpdateError(f"Invalid JSON array returned by {url}")
     return payload
 
 
@@ -70,6 +103,26 @@ def parse_twse_date(value: object) -> str:
     match = re.fullmatch(r"(\d{2,3})/(\d{1,2})/(\d{1,2})", value.strip())
     if not match:
         raise UpdateError(f"Unrecognized TWSE date: {value!r}")
+    year, month, day = map(int, match.groups())
+    return date(year + 1911, month, day).isoformat()
+
+
+def parse_roc_compact_date(value: object) -> str:
+    if not isinstance(value, str):
+        raise UpdateError(f"Invalid compact ROC date: {value!r}")
+    match = re.fullmatch(r"(\d{3})(\d{2})(\d{2})", value.strip())
+    if not match:
+        raise UpdateError(f"Unrecognized compact ROC date: {value!r}")
+    year, month, day = map(int, match.groups())
+    return date(year + 1911, month, day).isoformat()
+
+
+def parse_roc_chinese_date(value: object) -> str:
+    if not isinstance(value, str):
+        raise UpdateError(f"Invalid Chinese ROC date: {value!r}")
+    match = re.fullmatch(r"(\d{2,3})年(\d{1,2})月(\d{1,2})日", value.strip())
+    if not match:
+        raise UpdateError(f"Unrecognized Chinese ROC date: {value!r}")
     year, month, day = map(int, match.groups())
     return date(year + 1911, month, day).isoformat()
 
@@ -168,15 +221,15 @@ def parse_institutional_rows(
         symbol = str(row[indexes["證券代號"]]).strip()
         if symbol not in stock_symbols:
             continue
-        values = [
-            parse_number(row[indexes[field]]) for field in required[1:]
-        ]
-        if any(value is None for value in values):
+        foreign = parse_number(row[indexes[required[1]]])
+        investment_trust = parse_number(row[indexes[required[2]]])
+        dealer = parse_number(row[indexes[required[3]]])
+        if foreign is None or investment_trust is None or dealer is None:
             continue
         result[symbol] = {
-            "foreign": int(values[0]),
-            "investment_trust": int(values[1]),
-            "dealer": int(values[2]),
+            "foreign": int(foreign),
+            "investment_trust": int(investment_trust),
+            "dealer": int(dealer),
         }
     return result
 
@@ -243,7 +296,7 @@ def parse_etf_yield(
     start_date = end_date - timedelta(days=365)
     distributions: list[float] = []
     for row in payload["data"]:
-        if not isinstance(row, dict) or row.get("stock_or_cache_dividend") != "息":
+        if not isinstance(row, dict) or row.get("stock_or_cache_dividend") not in {"息", "除息"}:
             continue
         event_date = row.get("date")
         if not isinstance(event_date, str):
@@ -255,6 +308,63 @@ def parse_etf_yield(
     if not distributions:
         return None
     return sum(distributions) / close * 100
+
+
+def parse_twse_etf_distributions(
+    payload: dict[str, Any], data_date: str
+) -> dict[str, float]:
+    if payload.get("stat") not in {None, "OK"}:
+        raise UpdateError(f"TWSE ETF distribution request failed: {payload.get('stat')}")
+    fields = payload.get("fields")
+    rows = payload.get("data")
+    if not isinstance(fields, list) or not isinstance(rows, list):
+        raise UpdateError("TWSE ETF distribution response has no fields or data")
+    indexes = {str(name): index for index, name in enumerate(fields)}
+    amount_field = next(
+        (name for name in indexes if name.startswith("收益分配金額")), None
+    )
+    required = ("證券代號", "除息交易日")
+    if amount_field is None or any(name not in indexes for name in required):
+        raise UpdateError("TWSE ETF distribution response is missing required columns")
+
+    end_date = date.fromisoformat(data_date)
+    start_date = end_date - timedelta(days=365)
+    result: dict[str, float] = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) < len(fields):
+            continue
+        symbol = str(row[indexes["證券代號"]]).strip()
+        if not symbol.startswith("00"):
+            continue
+        ex_date = date.fromisoformat(
+            parse_roc_chinese_date(row[indexes["除息交易日"]])
+        )
+        amount = parse_number(row[indexes[amount_field]])
+        if start_date < ex_date <= end_date and amount is not None and amount >= 0:
+            result[symbol] = result.get(symbol, 0.0) + amount
+    return result
+
+
+def parse_tpex_etf_distributions(
+    payload: list[Any], data_date: str
+) -> dict[str, float]:
+    end_date = date.fromisoformat(data_date)
+    start_date = end_date - timedelta(days=365)
+    result: dict[str, float] = {}
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        required = ("stockNo", "divDate", "amount")
+        if any(field not in row for field in required):
+            raise UpdateError("TPEx ETF distribution response is missing required fields")
+        symbol = str(row["stockNo"]).strip()
+        if not symbol.startswith("00"):
+            continue
+        ex_date = date.fromisoformat(parse_roc_chinese_date(row["divDate"]))
+        amount = parse_number(row["amount"])
+        if start_date < ex_date <= end_date and amount is not None and amount >= 0:
+            result[symbol] = result.get(symbol, 0.0) + amount
+    return result
 
 
 def parse_annual_dividends(
@@ -277,6 +387,187 @@ def parse_annual_dividends(
             raise UpdateError(f"FinMind returned an invalid cash dividend for {event_date}")
         totals[year] += amount
     return totals
+
+
+def parse_twse_screener_quotes(
+    payload: dict[str, Any], data_date: str
+) -> dict[str, dict[str, Any]]:
+    tables = payload.get("tables")
+    if not isinstance(tables, list):
+        raise UpdateError("TWSE screener quote response has no tables")
+    for table in tables:
+        if not isinstance(table, dict) or "每日收盤行情(全部)" not in str(table.get("title", "")):
+            continue
+        fields = table.get("fields")
+        rows = table.get("data")
+        if not isinstance(fields, list) or not isinstance(rows, list):
+            continue
+        indexes = {str(name): index for index, name in enumerate(fields)}
+        required = ("證券代號", "證券名稱", "收盤價", "漲跌(+/-)", "漲跌價差")
+        if any(name not in indexes for name in required):
+            raise UpdateError("TWSE screener quote response is missing required columns")
+        result: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            if not isinstance(row, list) or len(row) < len(fields):
+                continue
+            symbol = str(row[indexes["證券代號"]]).strip()
+            close = parse_number(row[indexes["收盤價"]])
+            if not symbol or close is None:
+                continue
+            sign_text = re.sub(r"<[^>]*>", "", str(row[indexes["漲跌(+/-)"]])).strip()
+            raw_change = parse_number(row[indexes["漲跌價差"]])
+            change = None
+            if raw_change is not None and sign_text != "X":
+                change = -abs(raw_change) if sign_text.startswith("-") else abs(raw_change)
+            previous_close = close - change if change is not None else None
+            change_pct = (
+                change / previous_close * 100
+                if change is not None and previous_close is not None and previous_close > 0
+                else None
+            )
+            result[symbol] = {
+                "name": str(row[indexes["證券名稱"]]).strip(),
+                "close": close,
+                "change_pct": change_pct,
+                "date": data_date,
+            }
+        return result
+    raise UpdateError(f"TWSE screener quote table for {data_date} was not found")
+
+
+def parse_tpex_screener_quotes(
+    payload: list[Any],
+) -> tuple[str, dict[str, dict[str, Any]]]:
+    if not payload:
+        raise UpdateError("TPEx screener quote response is empty")
+    result: dict[str, dict[str, Any]] = {}
+    dates: set[str] = set()
+    required = ("Date", "SecuritiesCompanyCode", "CompanyName", "Close", "Change")
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        if any(field not in row for field in required):
+            raise UpdateError("TPEx screener quote response is missing required fields")
+        dates.add(parse_roc_compact_date(row["Date"]))
+        symbol = str(row["SecuritiesCompanyCode"]).strip()
+        close = parse_number(row["Close"])
+        change = parse_number(row["Change"])
+        if not symbol or close is None:
+            continue
+        previous_close = close - change if change is not None else None
+        result[symbol] = {
+            "name": str(row["CompanyName"]).strip(),
+            "close": close,
+            "change_pct": (
+                change / previous_close * 100
+                if change is not None and previous_close is not None and previous_close > 0
+                else None
+            ),
+            "date": parse_roc_compact_date(row["Date"]),
+        }
+    if len(dates) != 1:
+        raise UpdateError("TPEx screener quote response contains mixed trading dates")
+    return dates.pop(), result
+
+
+def parse_tpex_valuation_rows(payload: list[Any]) -> dict[str, dict[str, Any]]:
+    if not payload:
+        raise UpdateError("TPEx valuation response is empty")
+    result: dict[str, dict[str, Any]] = {}
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        required = (
+            "Date",
+            "SecuritiesCompanyCode",
+            "CompanyName",
+            "PriceEarningRatio",
+            "YieldRatio",
+        )
+        if any(field not in row for field in required):
+            raise UpdateError("TPEx valuation response is missing required fields")
+        symbol = str(row["SecuritiesCompanyCode"]).strip()
+        if not symbol:
+            continue
+        result[symbol] = {
+            "name": str(row["CompanyName"]).strip(),
+            "pe": parse_number(row["PriceEarningRatio"]),
+            "dividend_yield": parse_number(row["YieldRatio"]),
+            "date": parse_roc_compact_date(row["Date"]),
+        }
+    return result
+
+
+def parse_twse_company_symbols(payload: list[Any]) -> dict[str, str]:
+    if not payload:
+        raise UpdateError("TWSE listed-company response is empty")
+    result: dict[str, str] = {}
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        symbol = str(row.get("公司代號", "")).strip()
+        name = str(row.get("公司簡稱", "")).strip()
+        if symbol and name:
+            result[symbol] = name
+    if not result:
+        raise UpdateError("TWSE listed-company response contains no stock symbols")
+    return result
+
+
+def parse_tpex_company_symbols(payload: list[Any]) -> dict[str, str]:
+    if not payload:
+        raise UpdateError("TPEx listed-company response is empty")
+    result: dict[str, str] = {}
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        symbol = str(row.get("SecuritiesCompanyCode", "")).strip()
+        name = str(row.get("CompanyAbbreviation") or row.get("CompanyName") or "").strip()
+        if symbol and name:
+            result[symbol] = name
+    if not result:
+        raise UpdateError("TPEx listed-company response contains no stock symbols")
+    return result
+
+
+def is_common_stock_symbol(symbol: str) -> bool:
+    return re.fullmatch(r"\d{4}", symbol) is not None
+
+
+def parse_tpex_foreign_net(payload: dict[str, Any]) -> dict[str, int]:
+    if str(payload.get("stat", "")).lower() != "ok":
+        raise UpdateError(f"TPEx institutional request failed: {payload.get('stat')}")
+    tables = payload.get("tables")
+    if not isinstance(tables, list):
+        raise UpdateError("TPEx institutional response has no tables")
+    for table in tables:
+        if not isinstance(table, dict) or "三大法人買賣明細" not in str(table.get("title", "")):
+            continue
+        fields = table.get("fields")
+        rows = table.get("data")
+        if not isinstance(fields, list) or not isinstance(rows, list):
+            raise UpdateError("TPEx institutional response has no fields or rows")
+        if fields[:5] != ["代號", "名稱", "買進股數", "賣出股數", "買賣超股數"]:
+            raise UpdateError("TPEx institutional response has an unexpected foreign-investor column layout")
+        result: dict[str, int] = {}
+        for row in rows:
+            if not isinstance(row, list) or len(row) < 5:
+                continue
+            symbol = str(row[0]).strip()
+            net = parse_number(row[4])
+            if symbol and net is not None:
+                result[symbol] = int(net)
+        return result
+    raise UpdateError("TPEx institutional response has no daily trading table")
+
+
+def foreign_buy_streak(daily_net_buys: list[int]) -> int:
+    streak = 0
+    for net_buy in reversed(daily_net_buys):
+        if net_buy <= 0:
+            break
+        streak += 1
+    return streak
 
 
 def read_symbols() -> list[str]:
@@ -465,39 +756,261 @@ def collect_market_data(symbols: list[str], today: date) -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    symbols = read_symbols()
-    payload = collect_market_data(symbols, datetime.now(TAIPEI).date())
-    if OUTPUT_PATH.exists():
-        try:
-            previous = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            raise UpdateError(f"Cannot read existing market snapshot: {error}") from error
-        previous_date = previous.get("data_date") if isinstance(previous, dict) else None
-        if isinstance(previous_date, str) and previous_date > payload["data_date"]:
-            print(
-                f"No new trading session; keeping the existing "
-                f"{previous_date} snapshot."
+def collect_screener_data(
+    data_date: str, trading_dates: list[str]
+) -> dict[str, Any]:
+    if not trading_dates or trading_dates[-1] != data_date:
+        raise UpdateError("Screener trading dates must end on the latest market date")
+
+    twse_symbols = parse_twse_company_symbols(
+        fetch_json_list(f"{TWSE_OPENAPI_BASE}/opendata/t187ap03_L")
+    )
+    tpex_symbols = parse_tpex_company_symbols(
+        fetch_json_list(f"{TPEX_OPENAPI_BASE}/mopsfin_t187ap03_O")
+    )
+
+    twse_quotes_payload = twse_request(
+        "afterTrading/MI_INDEX",
+        {"date": data_date.replace("-", ""), "type": "ALL", "response": "json"},
+    )
+    twse_quotes = parse_twse_screener_quotes(twse_quotes_payload, data_date)
+    tpex_quote_date, tpex_quotes = parse_tpex_screener_quotes(
+        fetch_json_list(f"{TPEX_OPENAPI_BASE}/tpex_mainboard_quotes")
+    )
+    if tpex_quote_date != data_date:
+        raise UpdateError(
+            f"TPEx quote date {tpex_quote_date} does not match market date {data_date}"
+        )
+
+    twse_valuations = parse_valuation_rows(
+        twse_request(
+            "afterTrading/BWIBBU_ALL",
+            {"date": data_date.replace("-", ""), "response": "json"},
+        )
+    )
+    tpex_valuations = parse_tpex_valuation_rows(
+        fetch_json_list(f"{TPEX_OPENAPI_BASE}/tpex_mainboard_peratio_analysis")
+    )
+    tpex_valuations = {
+        symbol: row
+        for symbol, row in tpex_valuations.items()
+        if row["date"] == data_date
+    }
+
+    quotes: dict[str, dict[str, Any]] = {
+        symbol: {**row, "market": "上市"}
+        for symbol, row in twse_quotes.items()
+    }
+    quotes.update(
+        {
+            symbol: {**row, "market": "上櫃"}
+            for symbol, row in tpex_quotes.items()
+        }
+    )
+    universe = {
+        symbol: {
+            **quote,
+            "name": quote["name"] or twse_symbols.get(symbol) or tpex_symbols.get(symbol, symbol),
+            "market": (
+                "上市"
+                if symbol in twse_symbols or quote["market"] == "上市"
+                else "上櫃"
+            ),
+            "is_etf": symbol.startswith("00"),
+        }
+        for symbol, quote in quotes.items()
+        if symbol.startswith("00")
+        or (
+            is_common_stock_symbol(symbol)
+            and (symbol in twse_symbols or symbol in tpex_symbols)
+        )
+    }
+
+    foreign_by_date: dict[str, dict[str, int]] = {}
+    market_symbols = set(universe)
+    for trading_date in trading_dates:
+        twse_institutional = parse_institutional_rows(
+            twse_request(
+                "fund/T86",
+                {
+                    "date": trading_date.replace("-", ""),
+                    "selectType": "ALLBUT0999",
+                    "response": "json",
+                },
+            ),
+            market_symbols,
+        )
+        tpex_institutional = parse_tpex_foreign_net(
+            fetch_json(
+                f"{TPEX_BASE}/insti/dailyTrade?"
+                f"{urlencode({'type': 'Daily', 'sect': 'EW', 'date': date.fromisoformat(trading_date).strftime('%Y/%m/%d'), 'id': '', 'response': 'json'})}"
             )
-            return
-        if (
-            previous_date == payload["data_date"]
-            and isinstance(previous, dict)
-            and {key: value for key, value in previous.items() if key != "updated_at"}
-            == {key: value for key, value in payload.items() if key != "updated_at"}
-        ):
-            print(f"Market data for {payload['data_date']} is unchanged.")
-            return
-    temporary_path = OUTPUT_PATH.with_suffix(".json.tmp")
+        )
+        foreign_by_date[trading_date] = {
+            symbol: row["foreign"] for symbol, row in twse_institutional.items()
+        }
+        foreign_by_date[trading_date].update(tpex_institutional)
+        time.sleep(0.1)
+
+    year = date.fromisoformat(data_date).year
+    twse_etf_distributions = parse_twse_etf_distributions(
+        twse_request(
+            "ETF/etfDiv",
+            {
+                "stkNo": "",
+                "startDate": "2013",
+                "endDate": str(year),
+                "response": "json",
+            },
+        ),
+        data_date,
+    )
+    tpex_etf_distributions = parse_tpex_etf_distributions(
+        fetch_json_post_list(
+            "https://info.tpex.org.tw/api/etfExDiv",
+            {
+                "stkNo": "",
+                "startDate": (
+                    date.fromisoformat(data_date) - timedelta(days=365)
+                ).strftime("%Y%m%d"),
+                "endDate": date.fromisoformat(data_date).strftime("%Y%m%d"),
+                "lang": "zh-tw",
+            },
+        ),
+        data_date,
+    )
+
+    stocks: list[dict[str, Any]] = []
+    for symbol, item in universe.items():
+        is_etf = item["is_etf"]
+        if is_etf:
+            pe = None
+            distributions = (
+                twse_etf_distributions
+                if item["market"] == "上市"
+                else tpex_etf_distributions
+            )
+            total_distribution = distributions.get(symbol)
+            dividend_yield = (
+                total_distribution / item["close"] * 100
+                if total_distribution is not None and item["close"] > 0
+                else None
+            )
+        else:
+            valuation = (
+                twse_valuations.get(symbol, {})
+                if item["market"] == "上市"
+                else tpex_valuations.get(symbol, {})
+            )
+            pe = valuation.get("pe")
+            dividend_yield = valuation.get("dividend_yield")
+        daily_net_buys = [
+            foreign_by_date[trading_date].get(symbol, 0)
+            for trading_date in trading_dates
+        ]
+        stocks.append(
+            {
+                "symbol": symbol,
+                "name": item["name"],
+                "market": item["market"],
+                "is_etf": is_etf,
+                "close": item["close"],
+                "change_pct": item["change_pct"],
+                "dividend_yield": dividend_yield,
+                "pe": pe,
+                "foreign_5d_net": sum(daily_net_buys),
+                "foreign_streak": foreign_buy_streak(daily_net_buys),
+            }
+        )
+    stocks.sort(key=lambda row: row["symbol"])
+
+    return {
+        "schema_version": 1,
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "data_date": data_date,
+        "trading_dates": trading_dates,
+        "sources": {
+            "quotes": "TWSE MI_INDEX、TPEx OpenAPI tpex_mainboard_quotes",
+            "valuation": "TWSE BWIBBU_ALL、TPEx OpenAPI tpex_mainboard_peratio_analysis",
+            "institutional": "TWSE T86、TPEx insti/dailyTrade",
+            "etf_yield": "TWSE ETF/etfDiv、TPEx ETF 除息資料，近 12 個月收益分配／收盤價",
+            "listed_symbols": "TWSE、TPEx 公司基本資料",
+        },
+        "stocks": stocks,
+    }
+
+
+def read_snapshot(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise UpdateError(f"Cannot read existing snapshot {path}: {error}") from error
+    if not isinstance(payload, dict):
+        raise UpdateError(f"Existing snapshot {path} is not a JSON object")
+    return payload
+
+
+def write_snapshot(path: Path, payload: dict[str, Any]) -> None:
+    temporary_path = path.with_suffix(".json.tmp")
     temporary_path.write_text(
         json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
-    temporary_path.replace(OUTPUT_PATH)
-    print(
-        f"Wrote {len(payload['symbols'])} symbols for {payload['data_date']} "
-        f"to {OUTPUT_PATH.relative_to(ROOT)}"
+    temporary_path.replace(path)
+
+
+def main() -> None:
+    symbols = read_symbols()
+    payload = collect_market_data(symbols, datetime.now(TAIPEI).date())
+    previous_market = read_snapshot(OUTPUT_PATH)
+    previous_screener = read_snapshot(SCREENER_OUTPUT_PATH)
+    previous_market_date = previous_market.get("data_date") if previous_market else None
+    if isinstance(previous_market_date, str) and previous_market_date > payload["data_date"]:
+        print(
+            f"No new trading session; keeping existing "
+            f"{previous_market_date} snapshots."
+        )
+        return
+
+    market_unchanged = (
+        isinstance(previous_market, dict)
+        and previous_market_date == payload["data_date"]
+        and {key: value for key, value in previous_market.items() if key != "updated_at"}
+        == {key: value for key, value in payload.items() if key != "updated_at"}
     )
+    screener_unchanged = (
+        isinstance(previous_screener, dict)
+        and previous_screener.get("schema_version") == 1
+        and previous_screener.get("data_date") == payload["data_date"]
+        and market_unchanged
+    )
+    if market_unchanged and screener_unchanged:
+        print(f"Market and screener data for {payload['data_date']} are unchanged.")
+        return
+
+    trading_dates = sorted(
+        {
+            row["date"]
+            for item in payload["symbols"].values()
+            for row in item.get("price_history", [])
+            if isinstance(row.get("date"), str)
+        }
+    )[-5:]
+    screener_payload = collect_screener_data(payload["data_date"], trading_dates)
+    if not market_unchanged:
+        write_snapshot(OUTPUT_PATH, payload)
+        print(
+            f"Wrote {len(payload['symbols'])} watchlist symbols for {payload['data_date']} "
+            f"to {OUTPUT_PATH.relative_to(ROOT)}"
+        )
+    if not screener_unchanged:
+        write_snapshot(SCREENER_OUTPUT_PATH, screener_payload)
+        print(
+            f"Wrote {len(screener_payload['stocks'])} screener symbols for "
+            f"{payload['data_date']} to {SCREENER_OUTPUT_PATH.relative_to(ROOT)}"
+        )
 
 
 if __name__ == "__main__":

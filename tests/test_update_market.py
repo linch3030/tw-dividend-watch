@@ -9,8 +9,18 @@ from scripts.update_market import (
     parse_number,
     parse_stock_month,
     parse_stock_name,
+    parse_roc_compact_date,
+    parse_roc_chinese_date,
+    parse_tpex_foreign_net,
+    parse_tpex_etf_distributions,
+    parse_tpex_screener_quotes,
+    parse_tpex_valuation_rows,
+    parse_twse_etf_distributions,
+    parse_twse_screener_quotes,
     parse_valuation_rows,
     parse_twse_date,
+    foreign_buy_streak,
+    is_common_stock_symbol,
 )
 
 
@@ -23,6 +33,12 @@ class MarketDataParsingTests(unittest.TestCase):
 
     def test_parse_twse_roc_date(self) -> None:
         self.assertEqual(parse_twse_date("115/12/18"), "2026-12-18")
+
+    def test_parse_compact_roc_date(self) -> None:
+        self.assertEqual(parse_roc_compact_date("1151218"), "2026-12-18")
+
+    def test_parse_chinese_roc_date(self) -> None:
+        self.assertEqual(parse_roc_chinese_date("115年1月7日"), "2026-01-07")
 
     def test_parse_stock_month_converts_roc_dates_and_prices(self) -> None:
         result = parse_stock_month(
@@ -102,6 +118,115 @@ class MarketDataParsingTests(unittest.TestCase):
         )
         self.assertEqual(result["change"], -100)
         self.assertEqual(result["change_pct"], -0.5)
+
+    def test_parse_twse_screener_quote_calculates_change_percentage(self) -> None:
+        result = parse_twse_screener_quotes(
+            {
+                "tables": [
+                    {
+                        "title": "每日收盤行情(全部)",
+                        "fields": ["證券代號", "證券名稱", "收盤價", "漲跌(+/-)", "漲跌價差"],
+                        "data": [["2330", "台積電", "1,000", "<p>-</p>", "10"]],
+                    }
+                ]
+            },
+            "2026-12-18",
+        )
+        self.assertEqual(result["2330"]["close"], 1000)
+        self.assertEqual(result["2330"]["change_pct"], -0.9900990099009901)
+
+    def test_parse_tpex_screener_quote_and_valuation(self) -> None:
+        quote_date, quotes = parse_tpex_screener_quotes(
+            [
+                {
+                    "Date": "1151218",
+                    "SecuritiesCompanyCode": "6488",
+                    "CompanyName": "環球晶",
+                    "Close": "500",
+                    "Change": "-5",
+                }
+            ]
+        )
+        valuation = parse_tpex_valuation_rows(
+            [
+                {
+                    "Date": "1151218",
+                    "SecuritiesCompanyCode": "6488",
+                    "CompanyName": "環球晶",
+                    "PriceEarningRatio": "12.5",
+                    "YieldRatio": "4.2",
+                }
+            ]
+        )
+        self.assertEqual(quote_date, "2026-12-18")
+        self.assertEqual(quotes["6488"]["change_pct"], -5 / 505 * 100)
+        self.assertEqual(valuation["6488"]["pe"], 12.5)
+        self.assertEqual(valuation["6488"]["dividend_yield"], 4.2)
+
+    def test_tpex_foreign_net_uses_first_investor_group(self) -> None:
+        result = parse_tpex_foreign_net(
+            {
+                "stat": "ok",
+                "tables": [
+                    {
+                        "title": "三大法人買賣明細資訊",
+                        "fields": [
+                            "代號",
+                            "名稱",
+                            "買進股數",
+                            "賣出股數",
+                            "買賣超股數",
+                            "買進股數",
+                            "賣出股數",
+                            "買賣超股數",
+                        ],
+                        "data": [["6488", "環球晶", "1,000", "700", "300", "0", "0", "0"]],
+                    }
+                ],
+            }
+        )
+        self.assertEqual(result, {"6488": 300})
+
+    def test_parse_twse_etf_distributions_filters_dates_and_regular_stocks(self) -> None:
+        result = parse_twse_etf_distributions(
+            {
+                "fields": [
+                    "證券代號",
+                    "除息交易日",
+                    "收益分配金額 (每1受益權益單位)",
+                ],
+                "data": [
+                    ["0050", "115年01月22日", "1.0"],
+                    ["2330", "115年01月22日", "5.0"],
+                    ["00878", "114年12月18日", "2.0"],
+                    ["00919", "116年01月07日", "3.0"],
+                ],
+            },
+            "2026-12-18",
+        )
+        self.assertEqual(result, {"0050": 1.0})
+
+    def test_parse_tpex_etf_distributions_filters_dates_and_sums_cash_amounts(self) -> None:
+        result = parse_tpex_etf_distributions(
+            [
+                {"stockNo": "00900", "divDate": "115年01月07日", "amount": "0.12"},
+                {"stockNo": "00900", "divDate": "115年06月07日", "amount": "0.18"},
+                {"stockNo": "00900", "divDate": "116年01月07日", "amount": ""},
+                {"stockNo": "6488", "divDate": "115年01月07日", "amount": "5.0"},
+            ],
+            "2026-12-18",
+        )
+        self.assertEqual(result, {"00900": 0.3})
+
+    def test_foreign_buy_streak_stops_at_nonpositive_day(self) -> None:
+        self.assertEqual(foreign_buy_streak([100, 25, 1]), 3)
+        self.assertEqual(foreign_buy_streak([100, 0, 25]), 1)
+        self.assertEqual(foreign_buy_streak([25, -1]), 0)
+
+    def test_common_stock_universe_excludes_receipts_and_share_classes(self) -> None:
+        self.assertTrue(is_common_stock_symbol("2330"))
+        self.assertFalse(is_common_stock_symbol("910322"))
+        self.assertFalse(is_common_stock_symbol("1101B"))
 
     def test_parse_eps_keeps_latest_four_quarters(self) -> None:
         result = parse_eps_rows(

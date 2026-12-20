@@ -72,6 +72,14 @@
     .sort-button:hover { color: var(--text); }
     .ticker-button { padding: 0; border: 0; background: none; color: #9cbcff; font-size: 15px; font-weight: 750; cursor: pointer; }
     .ticker-note { margin-top: 2px; color: var(--muted); font-size: 11px; }
+    .screener-controls { display: grid; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+    .screener-condition { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; color: #cbd4e2; }
+    .screener-condition input[type="checkbox"] { width: 19px; min-height: 19px; margin: 0; accent-color: var(--amber); }
+    .screener-condition input[type="number"] { width: 82px; text-align: center; }
+    .screener-meta { padding: 10px 14px; }
+    .screener-price-change { margin-top: 2px; font-size: 11px; }
+    .screener-add { width: 34px; min-height: 34px; padding: 0; border-radius: 8px; font-size: 18px; }
+    .screener-add:disabled { cursor: default; opacity: .7; }
     .season-tag { display: inline-flex; margin-left: 7px; padding: 2px 6px; border: 1px solid #34435d; border-radius: 99px; font-size: 10px; font-weight: 600; vertical-align: 1px; }
     .season-tag.below { border-color: #695532; background: #282216; color: #f0d7a1; }
     .season-tag.above { border-color: #28533e; background: #153528; color: #9de7bf; }
@@ -123,6 +131,8 @@
       .panel-head { align-items: flex-start; flex-direction: column; padding: 15px; }
       .filters { align-items: stretch; }
       .filters label, input { width: 100%; }
+      .screener-condition input[type="checkbox"] { width: 19px; }
+      .screener-condition input[type="number"] { width: 82px; }
       .analysis-grid { padding: 10px; }
       #price-chart { height: 230px; }
       .footer { flex-direction: column; }
@@ -210,6 +220,58 @@
       <div class="source-line" id="watchlist-source" style="padding:10px 14px"></div>
     </section>
 
+    <section class="panel" id="screener-panel" aria-labelledby="screener-title">
+      <div class="panel-head">
+        <div>
+          <h2 id="screener-title">選股篩選</h2>
+          <p>篩選上市與上櫃普通股；ETF 可選擇納入。此區結果與上方自選股清單分開。</p>
+        </div>
+      </div>
+      <div class="screener-controls" id="screener-controls">
+        <label class="screener-condition">
+          <input id="screener-yield-enabled" type="checkbox" checked>
+          殖利率大於等於
+          <input id="screener-yield" type="number" step="0.1" min="0" value="4" aria-label="最低殖利率百分比">
+          %
+        </label>
+        <label class="screener-condition">
+          <input id="screener-pe-enabled" type="checkbox" checked>
+          本益比小於等於
+          <input id="screener-pe" type="number" step="0.1" min="0" value="15" aria-label="最高本益比">
+          倍
+        </label>
+        <label class="screener-condition">
+          <input id="screener-streak-enabled" type="checkbox" checked>
+          外資連續買超至少
+          <input id="screener-streak" type="number" step="1" min="0" value="3" aria-label="外資連買天數">
+          天
+        </label>
+        <label class="screener-condition">
+          <input id="screener-include-etf" type="checkbox">
+          包含 ETF（代號 00 開頭）
+        </label>
+      </div>
+      <div class="source-line screener-meta" id="screener-status" role="status">正在載入全市場篩選資料…</div>
+      <div class="error screener-meta" id="screener-error" role="alert" hidden></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col"><button class="sort-button" data-screener-sort="symbol">股票 ↕</button></th>
+              <th scope="col"><button class="sort-button" data-screener-sort="close">收盤 ↕</button></th>
+              <th scope="col"><button class="sort-button" data-screener-sort="dividend_yield">殖利率% ↓</button></th>
+              <th scope="col"><button class="sort-button" data-screener-sort="pe">本益比 ↕</button></th>
+              <th scope="col"><button class="sort-button" data-screener-sort="foreign_streak">外資連買 ↕</button></th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody id="screener-results">
+            <tr><td class="empty" colspan="6">正在載入全市場篩選資料…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="panel" id="analysis" aria-labelledby="analysis-title" hidden>
       <div class="panel-head">
         <div>
@@ -286,7 +348,7 @@
         <button class="button" id="cancel-add" type="button">關閉</button>
       </div>
       <label for="new-symbol">股票代號
-        <input id="new-symbol" name="symbol" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="例如 2330 或 0050" required>
+        <input id="new-symbol" name="symbol" inputmode="text" autocomplete="off" maxlength="6" placeholder="例如 2330、0050 或 00940A" required>
       </label>
       <p class="source-line">新增的股票資料會從 FinMind 公開 API 讀取；自選清單只保存在此瀏覽器。</p>
       <div class="error" id="add-error" role="alert"></div>
@@ -305,12 +367,19 @@
       const watchlistBody = document.getElementById("watchlist");
       const analysisPanel = document.getElementById("analysis");
       const addDialog = document.getElementById("add-dialog");
+      const screenerBody = document.getElementById("screener-results");
       let cloudSymbols = [...DEFAULT_SYMBOLS];
       let cloudData = {};
       let sourceLabels = {};
       let marketIndex = null;
       let dataDate = null;
       let dividendYears = [];
+      let screenerStocks = [];
+      let screenerDate = null;
+      let screenerTradingDates = [];
+      let screenerLoaded = false;
+      let screenerSortKey = "dividend_yield";
+      let screenerSortDirection = -1;
       let symbols = [...DEFAULT_SYMBOLS];
       let dynamicData = new Map();
       let sortKey = "symbol";
@@ -366,7 +435,7 @@
       }
 
       function validSymbol(value) {
-        return typeof value === "string" && /^\d{4,6}$/.test(value);
+        return typeof value === "string" && /^(?:\d{4,6}|\d{4,5}[A-Z])$/i.test(value);
       }
 
       function loadSavedSymbols() {
@@ -562,6 +631,17 @@
         return getCloudSymbol(symbol) || loadDynamicSymbol(symbol);
       }
 
+      async function openScreenerAnalysis(symbol) {
+        try {
+          openAnalysis(symbol, await getSymbolData(symbol));
+        } catch (error) {
+          console.error(`無法載入 ${symbol} 的分析資料：`, error);
+          const errorElement = document.getElementById("screener-error");
+          errorElement.hidden = false;
+          errorElement.textContent = `無法載入 ${symbol} 的分析資料：${error.message}`;
+        }
+      }
+
       function renderMarket() {
         if (!marketIndex) {
           setText("market-close", "目前無資料");
@@ -600,6 +680,35 @@
         if (maxPe !== null && (peValue === null || peValue > maxPe)) return false;
         if (minStreak !== null && currentStreak(data) < minStreak) return false;
         return true;
+      }
+
+      function screenerRowPassesFilters(data) {
+        const includeEtf = document.getElementById("screener-include-etf").checked;
+        if (data.is_etf && !includeEtf) return false;
+
+        const yieldEnabled = document.getElementById("screener-yield-enabled").checked;
+        const minYield = number(document.getElementById("screener-yield").value);
+        const yieldValue = number(data.dividend_yield);
+        if (yieldEnabled && minYield !== null && (yieldValue === null || yieldValue < minYield)) return false;
+
+        const peEnabled = document.getElementById("screener-pe-enabled").checked;
+        const maxPe = number(document.getElementById("screener-pe").value);
+        const peValue = number(data.pe);
+        if (!data.is_etf && peEnabled && maxPe !== null && (peValue === null || peValue > maxPe)) return false;
+
+        const streakEnabled = document.getElementById("screener-streak-enabled").checked;
+        const minStreak = number(document.getElementById("screener-streak").value);
+        if (streakEnabled && minStreak !== null && number(data.foreign_streak) < minStreak) return false;
+        return true;
+      }
+
+      function screenerSortValue(data, key) {
+        if (key === "symbol") return data.symbol;
+        if (key === "close") return number(data.close);
+        if (key === "dividend_yield") return number(data.dividend_yield);
+        if (key === "pe") return number(data.pe);
+        if (key === "foreign_streak") return number(data.foreign_streak);
+        return null;
       }
 
       function formatForeignShares(shares) {
@@ -713,6 +822,107 @@
           `ETF 殖利率為近12個月現金配息合計／收盤價計算值，本益比不適用。` +
           `資料日期標示於各列；新增股票由 FinMind 公開 API 載入。`
         );
+      }
+
+      function renderScreener() {
+        if (!screenerLoaded) return;
+        const rows = screenerStocks.filter(screenerRowPassesFilters);
+        rows.sort((a, b) => {
+          const left = screenerSortValue(a, screenerSortKey);
+          const right = screenerSortValue(b, screenerSortKey);
+          if (left === null || left === undefined) {
+            return right === null || right === undefined ? 0 : 1;
+          }
+          if (right === null || right === undefined) return -1;
+          const comparison = typeof left === "string"
+            ? left.localeCompare(right)
+            : left - right;
+          return comparison * screenerSortDirection;
+        });
+
+        screenerBody.replaceChildren();
+        const sortLabels = {
+          symbol: "股票",
+          close: "收盤",
+          dividend_yield: "殖利率%",
+          pe: "本益比",
+          foreign_streak: "外資連買"
+        };
+        document.querySelectorAll("[data-screener-sort]").forEach(button => {
+          const key = button.dataset.screenerSort;
+          const arrow = key === screenerSortKey
+            ? screenerSortDirection < 0 ? " ↓" : " ↑"
+            : " ↕";
+          button.textContent = `${sortLabels[key]}${arrow}`;
+        });
+        setText(
+          "screener-status",
+          `資料日期 ${screenerDate || "—"} · 外資連買依最近 ${screenerTradingDates.length} 個交易日計算 · ` +
+          `篩選結果共 ${rows.length} 檔；點欄位標題排序，點股票看分析。`
+        );
+
+        if (!rows.length) {
+          const row = document.createElement("tr");
+          const cell = makeCell("目前沒有符合條件的台股。", "empty");
+          cell.colSpan = 6;
+          row.append(cell);
+          screenerBody.append(row);
+          return;
+        }
+
+        for (const data of rows) {
+          const row = document.createElement("tr");
+          const stockCell = document.createElement("td");
+          const nameButton = document.createElement("button");
+          nameButton.className = "ticker-button";
+          nameButton.type = "button";
+          nameButton.textContent = data.name || data.symbol;
+          nameButton.addEventListener("click", () => openScreenerAnalysis(data.symbol));
+          const stockNote = document.createElement("div");
+          stockNote.className = "ticker-note";
+          stockNote.textContent =
+            `${data.symbol} · ${data.market} · 外資5日 ${formatForeignShares(data.foreign_5d_net)}`;
+          stockCell.append(nameButton, stockNote);
+          row.append(stockCell);
+
+          const priceCell = document.createElement("td");
+          const close = document.createElement("div");
+          close.className = "amount";
+          close.textContent = fmt(data.close);
+          const change = document.createElement("div");
+          change.className = `screener-price-change ${classForChange(data.change_pct)}`;
+          change.textContent = data.change_pct == null ? "—" : `${signed(data.change_pct)}%`;
+          priceCell.append(close, change);
+          row.append(priceCell);
+          row.append(makeCell(
+            data.dividend_yield == null ? "—" : `${fmt(data.dividend_yield)}%`,
+            "amount"
+          ));
+          row.append(makeCell(
+            data.is_etf ? "不適用" : fmt(data.pe),
+            "amount"
+          ));
+          row.append(makeCell(`${number(data.foreign_streak) ?? 0} 天`, "amount"));
+
+          const actions = document.createElement("td");
+          const add = document.createElement("button");
+          add.className = "button screener-add";
+          add.type = "button";
+          add.textContent = symbols.includes(data.symbol) ? "✓" : "＋";
+          add.disabled = symbols.includes(data.symbol);
+          add.setAttribute(
+            "aria-label",
+            symbols.includes(data.symbol)
+              ? `${data.symbol} 已在自選股中`
+              : `將 ${data.symbol} 加入自選股`
+          );
+          if (!add.disabled) {
+            add.addEventListener("click", () => addScreenerSymbol(data.symbol, add));
+          }
+          actions.append(add);
+          row.append(actions);
+          screenerBody.append(row);
+        }
       }
 
       function movingAverage(history, index, period) {
@@ -936,10 +1146,10 @@
         const input = document.getElementById("new-symbol");
         const errorElement = document.getElementById("add-error");
         const button = document.getElementById("submit-add");
-        const symbol = input.value.trim();
+        const symbol = input.value.trim().toUpperCase();
         errorElement.textContent = "";
         if (!validSymbol(symbol)) {
-          errorElement.textContent = "請輸入 4 至 6 位數字股票代號。";
+          errorElement.textContent = "請輸入 4 至 6 位數字，或 4 至 5 位數字加英文字母的股票代號。";
           return;
         }
         if (symbols.includes(symbol)) {
@@ -962,6 +1172,55 @@
         } finally {
           button.disabled = false;
           button.textContent = "載入並加入";
+        }
+      }
+
+      async function addScreenerSymbol(symbol, button) {
+        const errorElement = document.getElementById("screener-error");
+        errorElement.hidden = true;
+        errorElement.textContent = "";
+        button.disabled = true;
+        button.textContent = "…";
+        try {
+          await getSymbolData(symbol);
+          const nextSymbols = [...symbols, symbol];
+          saveSymbols(nextSymbols);
+          symbols = nextSymbols;
+          await renderWatchlist();
+          renderScreener();
+        } catch (error) {
+          console.error(`無法將 ${symbol} 加入自選股：`, error);
+          errorElement.hidden = false;
+          errorElement.textContent = `無法將 ${symbol} 加入自選股：${error.message}`;
+          button.disabled = false;
+          button.textContent = "＋";
+        }
+      }
+
+      async function loadScreenerData() {
+        try {
+          const response = await fetch("data/screener.json", { cache: "no-store" });
+          if (!response.ok) throw new Error(`screener.json 回應 HTTP ${response.status}`);
+          const payload = await response.json();
+          if (payload.schema_version !== 1 || !Array.isArray(payload.stocks)) {
+            throw new Error("全市場篩選資料格式不正確。");
+          }
+          screenerStocks = payload.stocks;
+          screenerDate = payload.data_date || null;
+          screenerTradingDates = Array.isArray(payload.trading_dates)
+            ? payload.trading_dates
+            : [];
+          screenerLoaded = true;
+          renderScreener();
+        } catch (error) {
+          console.error("無法載入全市場篩選資料：", error);
+          screenerBody.replaceChildren();
+          const row = document.createElement("tr");
+          const cell = makeCell(`全市場篩選資料載入失敗：${error.message}`, "empty");
+          cell.colSpan = 6;
+          row.append(cell);
+          screenerBody.append(row);
+          setText("screener-status", "全市場資料尚未載入。");
         }
       }
 
@@ -1041,7 +1300,20 @@
         analysisPanel.hidden = true;
         selectedAnalysis = null;
       });
-      document.querySelectorAll(".sort-button").forEach(button => {
+      document.getElementById("screener-controls").addEventListener("input", renderScreener);
+      document.querySelectorAll("[data-screener-sort]").forEach(button => {
+        button.addEventListener("click", () => {
+          const key = button.dataset.screenerSort;
+          if (screenerSortKey === key) {
+            screenerSortDirection *= -1;
+          } else {
+            screenerSortKey = key;
+            screenerSortDirection = key === "dividend_yield" ? -1 : 1;
+          }
+          renderScreener();
+        });
+      });
+      document.querySelectorAll("[data-sort]").forEach(button => {
         button.addEventListener("click", () => {
           const key = button.dataset.sort;
           sortDirection = sortKey === key ? -sortDirection : 1;
@@ -1055,6 +1327,7 @@
       updateClock();
       window.setInterval(updateClock, 60_000);
       loadCloudData();
+      loadScreenerData();
     })();
   </script>
 </body>
