@@ -1,6 +1,11 @@
 import unittest
+from email.message import Message
+from unittest.mock import MagicMock, call, patch
+from urllib.error import HTTPError
 
 from scripts.update_market import (
+    UpdateError,
+    fetch_json_payload,
     parse_eps_rows,
     parse_annual_dividends,
     parse_etf_yield,
@@ -22,6 +27,60 @@ from scripts.update_market import (
     foreign_buy_streak,
     is_common_stock_symbol,
 )
+
+
+class FetchJsonPayloadTests(unittest.TestCase):
+    @patch("scripts.update_market.time.sleep")
+    @patch("scripts.update_market.urlopen")
+    def test_retries_timeout_then_returns_response(
+        self,
+        mock_urlopen: MagicMock,
+        mock_sleep: MagicMock,
+    ) -> None:
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok": true}'
+        mock_urlopen.side_effect = [TimeoutError("read timed out"), response]
+
+        result = fetch_json_payload("https://example.test/data")
+
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(mock_urlopen.call_count, 2)
+        mock_sleep.assert_called_once_with(2)
+
+    @patch("scripts.update_market.time.sleep")
+    @patch("scripts.update_market.urlopen")
+    def test_retries_temporary_http_error(
+        self,
+        mock_urlopen: MagicMock,
+        mock_sleep: MagicMock,
+    ) -> None:
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b"[]"
+        mock_urlopen.side_effect = [
+            HTTPError("https://example.test/data", 503, "Unavailable", Message(), None),
+            response,
+        ]
+
+        self.assertEqual(fetch_json_payload("https://example.test/data"), [])
+        self.assertEqual(mock_urlopen.call_count, 2)
+        mock_sleep.assert_called_once_with(2)
+
+    @patch("scripts.update_market.time.sleep")
+    @patch("scripts.update_market.urlopen")
+    def test_raises_update_error_after_retries_are_exhausted(
+        self,
+        mock_urlopen: MagicMock,
+        mock_sleep: MagicMock,
+    ) -> None:
+        mock_urlopen.side_effect = TimeoutError("read timed out")
+
+        with self.assertRaisesRegex(UpdateError, "read timed out"):
+            fetch_json_payload("https://example.test/data")
+
+        self.assertEqual(mock_urlopen.call_count, 3)
+        mock_sleep.assert_has_calls([call(2), call(4)])
 
 
 class MarketDataParsingTests(unittest.TestCase):

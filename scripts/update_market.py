@@ -29,6 +29,8 @@ TPEX_BASE = "https://www.tpex.org.tw/www/zh-tw"
 FINMIND_URL = "https://api.finmindtrade.com/api/v4/data"
 TAIPEI = ZoneInfo("Asia/Taipei")
 TIMEOUT_SECONDS = 30
+MAX_FETCH_ATTEMPTS = 3
+FETCH_RETRY_BASE_DELAY_SECONDS = 2
 
 
 class UpdateError(RuntimeError):
@@ -49,12 +51,25 @@ def fetch_json_payload(
             **(extra_headers or {}),
         },
     )
-    try:
-        with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except (HTTPError, URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise UpdateError(f"Unable to read public data from {url}: {error}") from error
-    return payload
+    for attempt in range(1, MAX_FETCH_ATTEMPTS + 1):
+        try:
+            with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            error.close()
+            if error.code not in {408, 425, 429} and not 500 <= error.code < 600:
+                raise UpdateError(f"Unable to read public data from {url}: {error}") from error
+            if attempt == MAX_FETCH_ATTEMPTS:
+                raise UpdateError(f"Unable to read public data from {url}: {error}") from error
+        except (URLError, TimeoutError) as error:
+            if attempt == MAX_FETCH_ATTEMPTS:
+                raise UpdateError(f"Unable to read public data from {url}: {error}") from error
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise UpdateError(f"Unable to read public data from {url}: {error}") from error
+
+        time.sleep(FETCH_RETRY_BASE_DELAY_SECONDS * 2 ** (attempt - 1))
+
+    raise AssertionError("Fetch retry loop exited without a response or error")
 
 
 def fetch_json(url: str) -> dict[str, Any]:

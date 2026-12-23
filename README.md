@@ -19,7 +19,7 @@
 - **ETF 殖利率：** 0050、0056 等 ETF 以近 12 個月現金配息合計除以最新收盤價計算，並標示為計算值；ETF 本益比標示為不適用。
 - **其他新增自選股：** 頁面透過 FinMind 公開 API 載入，不需要 API Token。
 
-[`scripts/update_market.py`](scripts/update_market.py) 會更新自選股快照 [`data/market.json`](data/market.json) 與全市場篩選快照 [`data/screener.json`](data/screener.json)。GitHub Actions 工作流程位於 [`.github/workflows/publish-market.yml`](.github/workflows/publish-market.yml)，預定週一至週五台灣時間 15:00 執行（GitHub 排程可能延遲；休市日保留上一個交易日資料）。推送程式或頁面修改時只會部署網站，不會額外抓取資料；也可從 GitHub **Actions → Update Taiwan market data and publish site → Run workflow** 手動更新。
+[`scripts/update_market.py`](scripts/update_market.py) 會更新自選股快照 [`data/market.json`](data/market.json) 與全市場篩選快照 [`data/screener.json`](data/screener.json)。GitHub Actions 工作流程位於 [`.github/workflows/publish-market.yml`](.github/workflows/publish-market.yml)，預定週一至週五台灣時間 17:00 執行（GitHub 排程可能延遲；休市日保留上一個交易日資料）。推送程式或頁面修改時只會部署網站，不會額外抓取資料；也可從 GitHub **Actions → Update Taiwan market data and publish site → Run workflow** 手動更新。
 
 第一次設定 GitHub Pages 時，請在專案 **Settings → Pages** 將發布來源設為 **GitHub Actions**。詳細步驟見 [`DEPLOY.md`](DEPLOY.md)。
 
