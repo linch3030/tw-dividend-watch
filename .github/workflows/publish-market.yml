@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "0 9 * * 1-5"
-    - cron: "0 10 * * 1-5"
+    - cron: "0 9-16 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -21,6 +20,8 @@ jobs:
   update:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
+    outputs:
+      skip_update: ${{ steps.check.outputs.skip_update }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -30,11 +31,76 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check whether this trading-day update already succeeded
+        id: check
+        if: github.event_name == 'schedule'
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timedelta
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+
+          now = datetime.now(ZoneInfo("Asia/Taipei"))
+          session_date = (
+              now.date() - timedelta(days=1) if now.hour < 17 else now.date()
+          ).isoformat()
+          paths = [
+              Path("data/market.json"),
+              Path("data/screener.json"),
+              Path("data/screener_history.json"),
+          ]
+          complete = False
+          if all(path.is_file() for path in paths):
+              market, screener, history = [
+                  json.loads(path.read_text(encoding="utf-8")) for path in paths
+              ]
+              if all(isinstance(item, dict) for item in (market, screener, history)):
+                  timestamps = [
+                      market.get("updated_at"),
+                      screener.get("updated_at"),
+                      history.get("updated_at"),
+                  ]
+                  if all(isinstance(value, str) for value in timestamps):
+                      try:
+                          market_time, screener_time, history_time = [
+                              datetime.fromisoformat(value) for value in timestamps
+                          ]
+                      except (TypeError, ValueError):
+                          pass
+                      else:
+                          complete = (
+                              screener.get("schema_version") == 1
+                              and market.get("data_date") == session_date
+                              and screener.get("data_date") == session_date
+                              and history.get("schema_version") == 1
+                              and history.get("data_date") == session_date
+                              and isinstance(history.get("trading_dates"), list)
+                              and isinstance(history.get("symbols"), dict)
+                              and isinstance(
+                                  screener.get("moving_average_history"), dict
+                              )
+                              and screener_time >= max(market_time, history_time)
+                          )
+
+          with Path(os.environ["GITHUB_OUTPUT"]).open(
+              "a", encoding="utf-8"
+          ) as output:
+              output.write(f"skip_update={str(complete).lower()}\n")
+          print(
+              f"Trading-day snapshot for {session_date} "
+              f"{'is complete; skipping' if complete else 'is incomplete; updating'}."
+          )
+          PY
       - name: Install Python dependencies
+        if: steps.check.outputs.skip_update != 'true'
         run: python -m pip install -r requirements.txt
       - name: Fetch Taiwan market data
+        if: steps.check.outputs.skip_update != 'true'
         run: python scripts/update_market.py
       - name: Save updated data
+        if: steps.check.outputs.skip_update != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -45,25 +111,52 @@ jobs:
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
       - name: Verify full-market snapshot
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '0 10 * * 1-5')
+        if: steps.check.outputs.skip_update != 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         run: |
           python - <<'PY'
           import json
+          from datetime import datetime
           from pathlib import Path
 
           market = json.loads(Path("data/market.json").read_text(encoding="utf-8"))
           screener = json.loads(Path("data/screener.json").read_text(encoding="utf-8"))
-          if market.get("data_date") != screener.get("data_date"):
+          history = json.loads(
+              Path("data/screener_history.json").read_text(encoding="utf-8")
+          )
+          if not all(
+              isinstance(item, dict) for item in (market, screener, history)
+          ):
+              raise SystemExit("Full-market snapshot files must be JSON objects.")
+          if not (
+              market.get("data_date") == screener.get("data_date")
+              and screener.get("data_date") == history.get("data_date")
+              and history.get("schema_version") == 1
+              and isinstance(history.get("trading_dates"), list)
+              and isinstance(history.get("symbols"), dict)
+              and isinstance(screener.get("moving_average_history"), dict)
+          ):
               raise SystemExit(
                   "Full-market refresh is incomplete: "
                   f"market date={market.get('data_date')}, "
-                  f"screener date={screener.get('data_date')}"
+                  f"screener date={screener.get('data_date')}, "
+                  f"history date={history.get('data_date')}"
+              )
+          try:
+              market_time = datetime.fromisoformat(market["updated_at"])
+              screener_time = datetime.fromisoformat(screener["updated_at"])
+              history_time = datetime.fromisoformat(history["updated_at"])
+          except (KeyError, TypeError, ValueError) as error:
+              raise SystemExit(f"Full-market snapshot timestamps are invalid: {error}")
+          if screener_time < max(market_time, history_time):
+              raise SystemExit(
+                  "Full-market refresh is incomplete: "
+                  "screener snapshot predates market or history data."
               )
           print(f"Full-market snapshot verified for {screener['data_date']}.")
           PY
 
   deploy:
-    if: always() && !cancelled()
+    if: always() && !cancelled() && needs.update.outputs.skip_update != 'true'
     needs: update
     runs-on: ubuntu-latest
     environment:

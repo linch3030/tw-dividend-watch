@@ -20,7 +20,7 @@
 - **ETF 殖利率：** 0050、0056 等 ETF 以近 12 個月現金配息合計除以最新收盤價計算，並標示為計算值；ETF 本益比標示為不適用。
 - **其他新增自選股：** 頁面透過 FinMind 公開 API 載入，不需要 API Token。
 
-[`scripts/update_market.py`](scripts/update_market.py) 會更新自選股快照 [`data/market.json`](data/market.json)、全市場篩選快照 [`data/screener.json`](data/screener.json)，並將均線計算所需的逐日收盤歷史保存在 [`data/screener_history.json`](data/screener_history.json)。GitHub Actions 工作流程位於 [`.github/workflows/publish-market.yml`](.github/workflows/publish-market.yml)，預定週一至週五台灣時間 17:00 初次更新、18:00 再執行一次；若第一次因資料來源暫時無法取得而未完成全市場篩選，第二次會重新抓取。GitHub 排程可能延遲，休市日保留上一個交易日資料。18:00 的重試和手動更新會檢查篩選資料日期；若全市場資料仍未更新，Actions 會明確標示失敗，不會把舊快照當成成功。推送程式或頁面修改時只會部署網站，不會額外抓取資料。
+[`scripts/update_market.py`](scripts/update_market.py) 會更新自選股快照 [`data/market.json`](data/market.json)、全市場篩選快照 [`data/screener.json`](data/screener.json)，並將均線計算所需的逐日收盤歷史保存在 [`data/screener_history.json`](data/screener_history.json)。GitHub Actions 工作流程位於 [`.github/workflows/publish-market.yml`](.github/workflows/publish-market.yml)，預定週一至週五台灣時間 17:00 起每小時重試，直到當日 24:00（次日 00:00）；若全市場資料已成功更新，後續排程會略過抓取與部署。手動執行仍會照常更新與驗證。GitHub 排程可能延遲，休市日保留上一個交易日資料；若到最後一次重試仍未完成，Actions 會標示失敗，不會把舊快照當成成功。推送程式或頁面修改時只會部署網站，不會額外抓取資料。
 
 第一次設定 GitHub Pages 時，請在專案 **Settings → Pages** 將發布來源設為 **GitHub Actions**。詳細步驟見 [`DEPLOY.md`](DEPLOY.md)。
 
