@@ -76,6 +76,8 @@
     .screener-condition { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; color: #cbd4e2; }
     .screener-condition input[type="checkbox"] { width: 19px; min-height: 19px; margin: 0; accent-color: var(--amber); }
     .screener-condition input[type="number"] { width: 82px; text-align: center; }
+    .screener-condition select { min-height: 36px; padding: 7px 9px; border: 1px solid #34435d; border-radius: 8px; background: #0c1422; color: var(--text); }
+    .screener-criteria { display: grid; gap: 8px; }
     .screener-meta { padding: 10px 14px; }
     .screener-price-change { margin-top: 2px; font-size: 11px; }
     .screener-add { width: 34px; min-height: 34px; padding: 0; border-radius: 8px; font-size: 18px; }
@@ -224,28 +226,37 @@
       <div class="panel-head">
         <div>
           <h2 id="screener-title">選股篩選</h2>
-          <p>篩選上市與上櫃普通股；ETF 可選擇納入。此區結果與上方自選股清單分開。</p>
+          <p>篩選上市與上櫃普通股；ETF 可選擇納入。法2為 20／60 日均線黃金交叉確認型：兩線上彎、MA20 當日上穿 MA60，且收盤站上兩線。每日收盤價需累積 61 個交易日暖機。</p>
         </div>
       </div>
       <div class="screener-controls" id="screener-controls">
         <label class="screener-condition">
-          <input id="screener-yield-enabled" type="checkbox" checked>
-          殖利率大於等於
-          <input id="screener-yield" type="number" step="0.1" min="0" value="4" aria-label="最低殖利率百分比">
-          %
+          選股方式
+          <select id="screener-strategy">
+            <option value="fundamental">法1：基本面與籌碼條件</option>
+            <option value="golden-cross">法2：20／60 日均線黃金交叉確認型</option>
+          </select>
         </label>
-        <label class="screener-condition">
-          <input id="screener-pe-enabled" type="checkbox" checked>
-          本益比小於等於
-          <input id="screener-pe" type="number" step="0.1" min="0" value="15" aria-label="最高本益比">
-          倍
-        </label>
-        <label class="screener-condition">
-          <input id="screener-streak-enabled" type="checkbox" checked>
-          外資連續買超至少
-          <input id="screener-streak" type="number" step="1" min="0" value="3" aria-label="外資連買天數">
-          天
-        </label>
+        <div class="screener-criteria" id="screener-fundamental-controls">
+          <label class="screener-condition">
+            <input id="screener-yield-enabled" type="checkbox" checked>
+            殖利率大於等於
+            <input id="screener-yield" type="number" step="0.1" min="0" value="4" aria-label="最低殖利率百分比">
+            %
+          </label>
+          <label class="screener-condition">
+            <input id="screener-pe-enabled" type="checkbox" checked>
+            本益比小於等於
+            <input id="screener-pe" type="number" step="0.1" min="0" value="15" aria-label="最高本益比">
+            倍
+          </label>
+          <label class="screener-condition">
+            <input id="screener-streak-enabled" type="checkbox" checked>
+            外資連續買超至少
+            <input id="screener-streak" type="number" step="1" min="0" value="3" aria-label="外資連買天數">
+            天
+          </label>
+        </div>
         <label class="screener-condition">
           <input id="screener-include-etf" type="checkbox">
           包含 ETF（代號 00 開頭）
@@ -377,6 +388,7 @@
       let screenerStocks = [];
       let screenerDate = null;
       let screenerTradingDates = [];
+      let screenerMovingAverageHistory = { tradingDays: 0, requiredTradingDays: 61, ready: false };
       let screenerLoaded = false;
       let screenerSortKey = "dividend_yield";
       let screenerSortDirection = -1;
@@ -723,6 +735,10 @@
         const includeEtf = document.getElementById("screener-include-etf").checked;
         if (data.is_etf && !includeEtf) return false;
 
+        if (document.getElementById("screener-strategy").value === "golden-cross") {
+          return data.golden_cross_20_60 === true;
+        }
+
         const yieldEnabled = document.getElementById("screener-yield-enabled").checked;
         const minYield = number(document.getElementById("screener-yield").value);
         const yieldValue = number(data.dividend_yield);
@@ -865,6 +881,8 @@
 
       function renderScreener() {
         if (!screenerLoaded) return;
+        document.getElementById("screener-fundamental-controls").hidden =
+          document.getElementById("screener-strategy").value !== "fundamental";
         const rows = screenerStocks.filter(screenerRowPassesFilters);
         rows.sort((a, b) => {
           const left = screenerSortValue(a, screenerSortKey);
@@ -897,6 +915,8 @@
         setText(
           "screener-status",
           `資料日期 ${screenerDate || "—"} · 外資連買依最近 ${screenerTradingDates.length} 個交易日計算 · ` +
+          `均線歷史 ${screenerMovingAverageHistory.tradingDays}/${screenerMovingAverageHistory.requiredTradingDays} 個交易日` +
+          `${screenerMovingAverageHistory.ready ? "（已就緒）" : "（暖機中）"} · ` +
           `篩選結果共 ${rows.length} 檔；點欄位標題排序，點股票看分析。`
         );
 
@@ -1253,6 +1273,12 @@
           screenerTradingDates = Array.isArray(payload.trading_dates)
             ? payload.trading_dates
             : [];
+          const movingAverageHistory = payload.moving_average_history || {};
+          screenerMovingAverageHistory = {
+            tradingDays: Number(movingAverageHistory.trading_days) || 0,
+            requiredTradingDays: Number(movingAverageHistory.required_trading_days) || 61,
+            ready: movingAverageHistory.ready === true
+          };
           screenerLoaded = true;
           renderScreener();
           if (Object.keys(cloudData).length) await renderWatchlist();

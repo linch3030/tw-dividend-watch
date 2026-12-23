@@ -1,5 +1,6 @@
 import unittest
 from contextlib import redirect_stdout
+from datetime import date, timedelta
 from email.message import Message
 from io import StringIO
 from unittest.mock import MagicMock, call, patch
@@ -27,8 +28,10 @@ from scripts.update_market import (
     parse_twse_screener_quotes,
     parse_valuation_rows,
     parse_twse_date,
+    add_moving_average_signals,
     foreign_buy_streak,
     is_common_stock_symbol,
+    update_screener_price_history,
 )
 
 
@@ -98,6 +101,7 @@ class MarketUpdateFallbackTests(unittest.TestCase):
         }
         previous_screener = {"schema_version": 1, "data_date": "2026-12-21"}
         screener_payload = {
+            "schema_version": 1,
             "data_date": "2026-12-23",
             "stocks": [{"symbol": "2330"}],
         }
@@ -111,8 +115,10 @@ class MarketUpdateFallbackTests(unittest.TestCase):
                 side_effect=[
                     None,
                     previous_screener,
+                    None,
                     market_payload,
                     previous_screener,
+                    None,
                 ],
             ),
             patch(
@@ -125,18 +131,135 @@ class MarketUpdateFallbackTests(unittest.TestCase):
             update_market.main()
             update_market.main()
 
-        write_snapshot.assert_has_calls(
+        self.assertEqual(
+            [write.args[0] for write in write_snapshot.call_args_list],
             [
-                call(update_market.OUTPUT_PATH, market_payload),
-                call(update_market.SCREENER_OUTPUT_PATH, screener_payload),
-            ]
+                update_market.OUTPUT_PATH,
+                update_market.SCREENER_HISTORY_OUTPUT_PATH,
+                update_market.SCREENER_OUTPUT_PATH,
+            ],
         )
-        self.assertEqual(write_snapshot.call_count, 2)
+        saved_screener = write_snapshot.call_args_list[-1].args[1]
+        self.assertEqual(saved_screener["stocks"][0]["golden_cross_20_60"], False)
+        self.assertEqual(saved_screener["moving_average_history"]["trading_days"], 1)
         self.assertEqual(collect_screener_data.call_count, 2)
         self.assertIn("::warning::Screener refresh failed", output.getvalue())
         self.assertIn("snapshot dated 2026-12-21", output.getvalue())
         self.assertIn("TPEx read timed out", output.getvalue())
         self.assertIn("Wrote 1 screener symbols for 2026-12-23", output.getvalue())
+
+
+class ScreenerMovingAverageTests(unittest.TestCase):
+    def _history(self, closes: list[float]) -> dict[str, object]:
+        dates = [
+            (date(2026, 1, 1) + timedelta(days=offset)).isoformat()
+            for offset in range(len(closes))
+        ]
+        return {
+            "schema_version": 1,
+            "data_date": dates[-1],
+            "trading_dates": dates[-61:],
+            "symbols": {
+                "2330": [
+                    {"date": trading_date, "close": close}
+                    for trading_date, close in zip(dates[-61:], closes[-61:])
+                ]
+            },
+        }
+
+    def test_history_update_replaces_same_day_and_keeps_latest_61_closes(self) -> None:
+        initial = self._history([float(day) for day in range(1, 62)])
+        next_date = "2026-03-03"
+        screener = {
+            "data_date": next_date,
+            "stocks": [{"symbol": "2330", "close": 100.0}],
+        }
+
+        updated = update_screener_price_history(initial, screener)
+        repeated = update_screener_price_history(updated, screener)
+
+        self.assertEqual(len(repeated["trading_dates"]), 61)
+        self.assertEqual(len(repeated["symbols"]["2330"]), 61)
+        self.assertEqual(
+            repeated["symbols"]["2330"][-1],
+            {"date": next_date, "close": 100.0},
+        )
+        self.assertEqual(repeated["trading_dates"].count(next_date), 1)
+
+    def test_detects_latest_day_golden_cross_with_rising_averages(self) -> None:
+        history = self._history([100.0] * 60 + [130.0])
+        screener = {
+            "data_date": history["data_date"],
+            "stocks": [{"symbol": "2330", "close": 130.0}],
+        }
+
+        result = add_moving_average_signals(screener, history)
+
+        self.assertTrue(result["stocks"][0]["golden_cross_20_60"])
+        self.assertAlmostEqual(result["stocks"][0]["ma20"], 101.5)
+        self.assertAlmostEqual(result["stocks"][0]["ma60"], 100.5)
+
+    def test_does_not_signal_when_ma60_is_not_rising(self) -> None:
+        history = self._history([120.0] + [100.0] * 59 + [120.0])
+        screener = {
+            "data_date": history["data_date"],
+            "stocks": [{"symbol": "2330", "close": 120.0}],
+        }
+
+        result = add_moving_average_signals(screener, history)
+
+        self.assertFalse(result["stocks"][0]["golden_cross_20_60"])
+
+    def test_does_not_signal_when_cross_happened_before_latest_day(self) -> None:
+        history = self._history([100.0] * 59 + [130.0, 130.0])
+        screener = {
+            "data_date": history["data_date"],
+            "stocks": [{"symbol": "2330", "close": 130.0}],
+        }
+
+        result = add_moving_average_signals(screener, history)
+
+        self.assertFalse(result["stocks"][0]["golden_cross_20_60"])
+
+    def test_does_not_signal_when_close_is_below_ma20(self) -> None:
+        background = (4000 - 99) / 39
+        recent = (2000 - 90) / 19
+        history = self._history([99.0] + [background] * 39 + [90.0] + [recent] * 19 + [100.0])
+        screener = {
+            "data_date": history["data_date"],
+            "stocks": [{"symbol": "2330", "close": 100.0}],
+        }
+
+        result = add_moving_average_signals(screener, history)
+
+        self.assertGreater(result["stocks"][0]["ma20"], 100.0)
+        self.assertTrue(result["stocks"][0]["ma_20_60_ready"])
+        self.assertFalse(result["stocks"][0]["golden_cross_20_60"])
+
+    def test_marks_history_unready_until_61_closes_exist(self) -> None:
+        history = self._history([100.0] * 60)
+        screener = {
+            "data_date": history["data_date"],
+            "stocks": [{"symbol": "2330", "close": 100.0}],
+        }
+
+        result = add_moving_average_signals(screener, history)
+
+        self.assertFalse(result["stocks"][0]["ma_20_60_ready"])
+        self.assertFalse(result["stocks"][0]["golden_cross_20_60"])
+        self.assertFalse(result["moving_average_history"]["ready"])
+
+    def test_does_not_use_signal_from_stale_history(self) -> None:
+        history = self._history([100.0] * 60 + [130.0])
+        screener = {
+            "data_date": "2026-03-03",
+            "stocks": [{"symbol": "2330", "close": 130.0}],
+        }
+
+        result = add_moving_average_signals(screener, history)
+
+        self.assertFalse(result["stocks"][0]["ma_20_60_ready"])
+        self.assertFalse(result["stocks"][0]["golden_cross_20_60"])
 
 
 class MarketDataParsingTests(unittest.TestCase):

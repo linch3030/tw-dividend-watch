@@ -39,6 +39,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/market.json data/screener.json
+          if [ -f data/screener_history.json ]; then git add data/screener_history.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "Update Taiwan market data"
             git push origin "HEAD:${GITHUB_REF_NAME}"

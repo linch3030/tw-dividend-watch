@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -22,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WATCHLIST_PATH = ROOT / "data" / "watchlist.json"
 OUTPUT_PATH = ROOT / "data" / "market.json"
 SCREENER_OUTPUT_PATH = ROOT / "data" / "screener.json"
+SCREENER_HISTORY_OUTPUT_PATH = ROOT / "data" / "screener_history.json"
+MOVING_AVERAGE_HISTORY_DAYS = 61
 TWSE_BASE = "https://www.twse.com.tw/rwd/zh"
 TWSE_OPENAPI_BASE = "https://openapi.twse.com.tw/v1"
 TPEX_OPENAPI_BASE = "https://www.tpex.org.tw/openapi/v1"
@@ -955,6 +958,168 @@ def collect_screener_data(
     }
 
 
+def update_screener_price_history(
+    history_payload: dict[str, Any] | None,
+    screener_payload: dict[str, Any],
+) -> dict[str, Any]:
+    data_date = screener_payload.get("data_date")
+    stocks = screener_payload.get("stocks")
+    if not isinstance(data_date, str) or not isinstance(stocks, list):
+        raise UpdateError("Screener data is missing its date or stock rows")
+    try:
+        parsed_data_date = date.fromisoformat(data_date)
+    except ValueError as error:
+        raise UpdateError(f"Invalid screener data date: {data_date!r}") from error
+    if parsed_data_date.isoformat() != data_date:
+        raise UpdateError(f"Invalid screener data date: {data_date!r}")
+
+    trading_dates: list[str] = []
+    symbols: dict[str, list[dict[str, Any]]] = {}
+    if history_payload is not None:
+        if (
+            history_payload.get("schema_version") != 1
+            or not isinstance(history_payload.get("trading_dates"), list)
+            or not isinstance(history_payload.get("symbols"), dict)
+        ):
+            raise UpdateError("Existing screener price history has an invalid format")
+        trading_dates = history_payload["trading_dates"]
+        previous_symbols = history_payload["symbols"]
+        for day in trading_dates:
+            try:
+                if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+                    raise ValueError
+            except ValueError as error:
+                raise UpdateError(
+                    "Existing screener price history has invalid trading dates"
+                ) from error
+        history_date = history_payload.get("data_date")
+        try:
+            if (
+                not isinstance(history_date, str)
+                or date.fromisoformat(history_date).isoformat() != history_date
+                or history_date not in trading_dates
+            ):
+                raise ValueError
+        except ValueError as error:
+            raise UpdateError("Existing screener price history has an invalid data date") from error
+        if history_date > data_date:
+            raise UpdateError(
+                f"Screener history date {history_date} is newer than {data_date}"
+            )
+        for symbol, rows in previous_symbols.items():
+            if not isinstance(symbol, str) or not isinstance(rows, list):
+                raise UpdateError("Existing screener price history has invalid symbols")
+            for row in rows:
+                row_date = row.get("date") if isinstance(row, dict) else None
+                if (
+                    not isinstance(row, dict)
+                    or not isinstance(row_date, str)
+                    or not isinstance(row.get("close"), (int, float))
+                    or isinstance(row.get("close"), bool)
+                    or not math.isfinite(row["close"])
+                    or row["close"] <= 0
+                ):
+                    raise UpdateError(
+                        f"Existing screener price history for {symbol} is invalid"
+                    )
+                try:
+                    if date.fromisoformat(row_date).isoformat() != row_date:
+                        raise ValueError
+                except ValueError as error:
+                    raise UpdateError(
+                        f"Existing screener price history for {symbol} has an invalid date"
+                    ) from error
+                if row_date > history_date:
+                    raise UpdateError(
+                        f"Existing screener price history for {symbol} is newer than its data date"
+                    )
+        symbols = {symbol: list(rows) for symbol, rows in previous_symbols.items()}
+
+    for stock in stocks:
+        if not isinstance(stock, dict) or not isinstance(stock.get("symbol"), str):
+            raise UpdateError("Screener data contains an invalid stock row")
+        symbol = stock["symbol"]
+        rows = {row["date"]: row for row in symbols.get(symbol, [])}
+        close = stock.get("close")
+        if (
+            isinstance(close, (int, float))
+            and not isinstance(close, bool)
+            and math.isfinite(close)
+            and close > 0
+        ):
+            rows[data_date] = {"date": data_date, "close": float(close)}
+        else:
+            rows.pop(data_date, None)
+        symbols[symbol] = [
+            rows[day] for day in sorted(rows)[-MOVING_AVERAGE_HISTORY_DAYS:]
+        ]
+
+    trading_dates = sorted(set(trading_dates) | {data_date})[
+        -MOVING_AVERAGE_HISTORY_DAYS:
+    ]
+    return {
+        "schema_version": 1,
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "data_date": data_date,
+        "trading_dates": trading_dates,
+        "symbols": symbols,
+    }
+
+
+def add_moving_average_signals(
+    screener_payload: dict[str, Any],
+    history_payload: dict[str, Any],
+) -> dict[str, Any]:
+    data_date = screener_payload["data_date"]
+    history_symbols = history_payload["symbols"]
+    stocks = []
+    for stock in screener_payload["stocks"]:
+        symbol_history = history_symbols.get(stock["symbol"], [])
+        ready = (
+            len(symbol_history) >= MOVING_AVERAGE_HISTORY_DAYS
+            and symbol_history[-1]["date"] == data_date
+        )
+        ma20 = ma60 = None
+        crossed_up = False
+        if ready:
+            closes = [row["close"] for row in symbol_history]
+            ma20_previous = sum(closes[-21:-1]) / 20
+            ma20 = sum(closes[-20:]) / 20
+            ma60_previous = sum(closes[-61:-1]) / 60
+            ma60 = sum(closes[-60:]) / 60
+            close = stock.get("close")
+            crossed_up = (
+                isinstance(close, (int, float))
+                and not isinstance(close, bool)
+                and math.isfinite(close)
+                and close > max(ma20, ma60)
+                and ma20_previous <= ma60_previous
+                and ma20 > ma60
+                and ma20 > ma20_previous
+                and ma60 > ma60_previous
+            )
+        stocks.append(
+            {
+                **stock,
+                "ma20": ma20,
+                "ma60": ma60,
+                "ma_20_60_ready": ready,
+                "golden_cross_20_60": crossed_up,
+            }
+        )
+
+    trading_days = len(history_payload["trading_dates"])
+    return {
+        **screener_payload,
+        "moving_average_history": {
+            "trading_days": trading_days,
+            "required_trading_days": MOVING_AVERAGE_HISTORY_DAYS,
+            "ready": trading_days >= MOVING_AVERAGE_HISTORY_DAYS,
+        },
+        "stocks": stocks,
+    }
+
+
 def read_snapshot(path: Path) -> dict[str, Any] | None:
     if not path.exists():
         return None
@@ -981,6 +1146,7 @@ def main() -> None:
     payload = collect_market_data(symbols, datetime.now(TAIPEI).date())
     previous_market = read_snapshot(OUTPUT_PATH)
     previous_screener = read_snapshot(SCREENER_OUTPUT_PATH)
+    previous_screener_history = read_snapshot(SCREENER_HISTORY_OUTPUT_PATH)
     previous_market_date = previous_market.get("data_date") if previous_market else None
     if isinstance(previous_market_date, str) and previous_market_date > payload["data_date"]:
         print(
@@ -1000,6 +1166,12 @@ def main() -> None:
         and previous_screener.get("schema_version") == 1
         and previous_screener.get("data_date") == payload["data_date"]
         and market_unchanged
+        and isinstance(previous_screener.get("moving_average_history"), dict)
+        and isinstance(previous_screener_history, dict)
+        and previous_screener_history.get("schema_version") == 1
+        and previous_screener_history.get("data_date") == payload["data_date"]
+        and isinstance(previous_screener_history.get("trading_dates"), list)
+        and isinstance(previous_screener_history.get("symbols"), dict)
     )
     if market_unchanged and screener_unchanged:
         print(f"Market and screener data for {payload['data_date']} are unchanged.")
@@ -1039,6 +1211,12 @@ def main() -> None:
             )
             return
 
+        screener_history = update_screener_price_history(
+            previous_screener_history,
+            screener_payload,
+        )
+        screener_payload = add_moving_average_signals(screener_payload, screener_history)
+        write_snapshot(SCREENER_HISTORY_OUTPUT_PATH, screener_history)
         write_snapshot(SCREENER_OUTPUT_PATH, screener_payload)
         print(
             f"Wrote {len(screener_payload['stocks'])} screener symbols for "
