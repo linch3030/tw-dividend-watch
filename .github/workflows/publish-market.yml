@@ -5,6 +5,7 @@ on:
     branches: [main]
   schedule:
     - cron: "0 9 * * 1-5"
+    - cron: "0 10 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -42,6 +43,23 @@ jobs:
             git commit -m "Update Taiwan market data"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
+      - name: Verify full-market snapshot
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '0 10 * * 1-5')
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          market = json.loads(Path("data/market.json").read_text(encoding="utf-8"))
+          screener = json.loads(Path("data/screener.json").read_text(encoding="utf-8"))
+          if market.get("data_date") != screener.get("data_date"):
+              raise SystemExit(
+                  "Full-market refresh is incomplete: "
+                  f"market date={market.get('data_date')}, "
+                  f"screener date={screener.get('data_date')}"
+              )
+          print(f"Full-market snapshot verified for {screener['data_date']}.")
+          PY
 
   deploy:
     if: always() && !cancelled()

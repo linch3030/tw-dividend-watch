@@ -1005,6 +1005,13 @@ def main() -> None:
         print(f"Market and screener data for {payload['data_date']} are unchanged.")
         return
 
+    if not market_unchanged:
+        write_snapshot(OUTPUT_PATH, payload)
+        print(
+            f"Wrote {len(payload['symbols'])} watchlist symbols for {payload['data_date']} "
+            f"to {OUTPUT_PATH.relative_to(ROOT)}"
+        )
+
     trading_dates = sorted(
         {
             row["date"]
@@ -1013,14 +1020,25 @@ def main() -> None:
             if isinstance(row.get("date"), str)
         }
     )[-5:]
-    screener_payload = collect_screener_data(payload["data_date"], trading_dates)
-    if not market_unchanged:
-        write_snapshot(OUTPUT_PATH, payload)
-        print(
-            f"Wrote {len(payload['symbols'])} watchlist symbols for {payload['data_date']} "
-            f"to {OUTPUT_PATH.relative_to(ROOT)}"
-        )
     if not screener_unchanged:
+        try:
+            screener_payload = collect_screener_data(payload["data_date"], trading_dates)
+        except UpdateError as error:
+            previous_screener_date = (
+                previous_screener.get("data_date") if previous_screener else None
+            )
+            if isinstance(previous_screener_date, str):
+                retained_message = (
+                    f"retaining existing screener snapshot dated {previous_screener_date}"
+                )
+            else:
+                retained_message = "no previous screener snapshot is available"
+            print(
+                f"::warning::Screener refresh failed; {retained_message}. "
+                f"Reason: {error}"
+            )
+            return
+
         write_snapshot(SCREENER_OUTPUT_PATH, screener_payload)
         print(
             f"Wrote {len(screener_payload['stocks'])} screener symbols for "

@@ -1,8 +1,11 @@
 import unittest
+from contextlib import redirect_stdout
 from email.message import Message
+from io import StringIO
 from unittest.mock import MagicMock, call, patch
 from urllib.error import HTTPError
 
+import scripts.update_market as update_market
 from scripts.update_market import (
     UpdateError,
     fetch_json_payload,
@@ -81,6 +84,59 @@ class FetchJsonPayloadTests(unittest.TestCase):
 
         self.assertEqual(mock_urlopen.call_count, 3)
         mock_sleep.assert_has_calls([call(2), call(4)])
+
+
+class MarketUpdateFallbackTests(unittest.TestCase):
+    def test_second_update_refreshes_screener_after_first_provider_failure(self) -> None:
+        market_payload = {
+            "data_date": "2026-12-23",
+            "symbols": {
+                "2330": {
+                    "price_history": [{"date": "2026-12-23"}],
+                },
+            },
+        }
+        previous_screener = {"schema_version": 1, "data_date": "2026-12-21"}
+        screener_payload = {
+            "data_date": "2026-12-23",
+            "stocks": [{"symbol": "2330"}],
+        }
+        output = StringIO()
+
+        with (
+            patch("scripts.update_market.read_symbols", return_value=["2330"]),
+            patch("scripts.update_market.collect_market_data", return_value=market_payload),
+            patch(
+                "scripts.update_market.read_snapshot",
+                side_effect=[
+                    None,
+                    previous_screener,
+                    market_payload,
+                    previous_screener,
+                ],
+            ),
+            patch(
+                "scripts.update_market.collect_screener_data",
+                side_effect=[UpdateError("TPEx read timed out"), screener_payload],
+            ) as collect_screener_data,
+            patch("scripts.update_market.write_snapshot") as write_snapshot,
+            redirect_stdout(output),
+        ):
+            update_market.main()
+            update_market.main()
+
+        write_snapshot.assert_has_calls(
+            [
+                call(update_market.OUTPUT_PATH, market_payload),
+                call(update_market.SCREENER_OUTPUT_PATH, screener_payload),
+            ]
+        )
+        self.assertEqual(write_snapshot.call_count, 2)
+        self.assertEqual(collect_screener_data.call_count, 2)
+        self.assertIn("::warning::Screener refresh failed", output.getvalue())
+        self.assertIn("snapshot dated 2026-12-21", output.getvalue())
+        self.assertIn("TPEx read timed out", output.getvalue())
+        self.assertIn("Wrote 1 screener symbols for 2026-12-23", output.getvalue())
 
 
 class MarketDataParsingTests(unittest.TestCase):
