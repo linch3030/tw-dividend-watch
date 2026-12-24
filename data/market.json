@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-23T14:20:02+00:00",
-  "data_date": "2026-12-23",
+  "updated_at": "2026-12-24T15:59:42+00:00",
+  "data_date": "2026-12-24",
   "dividend_years": [
     2026,
     2025
@@ -15,43 +15,35 @@
   },
   "market_index": {
     "name": "發行量加權股價指數",
-    "close": 37271.13,
-    "change": -1396.36,
-    "change_pct": -3.61,
-    "date": "2026-12-23"
+    "close": 38040.02,
+    "change": 768.89,
+    "change_pct": 2.06,
+    "date": "2026-12-24"
   },
   "symbols": {
     "2330": {
       "name": "台積電",
       "quote": {
-        "date": "2026-12-23",
-        "close": 2065.0,
-        "change": -80.0,
-        "change_pct": -3.7296037296037294,
+        "date": "2026-12-24",
+        "close": 2120.0,
+        "change": 55.0,
+        "change_pct": 2.663438256658596,
         "volume": null
       },
       "valuation": {
-        "pe": 21.02,
+        "pe": 21.58,
         "pe_applicability": null,
-        "dividend_yield": 1.07,
+        "dividend_yield": 1.04,
         "yield_method": null,
-        "date": "2026-12-23"
+        "date": "2026-12-24"
       },
-      "foreign_5d_net": 2051014,
+      "foreign_5d_net": 5902776,
       "foreign_5d_days": 5,
       "annual_dividends": {
         "2026": 26.000072,
         "2025": 19.000068
       },
       "price_history": [
-        {
-          "date": "2026-07-01",
-          "open": 2495.0,
-          "high": 2505.0,
-          "low": 2475.0,
-          "close": 2505.0,
-          "change": 95.0
-        },
         {
           "date": "2026-07-02",
           "open": 2450.0,
@@ -1003,15 +995,17 @@
           "low": 2060.0,
           "close": 2065.0,
           "change": -80.0
+        },
+        {
+          "date": "2026-12-24",
+          "open": 2100.0,
+          "high": 2140.0,
+          "low": 2095.0,
+          "close": 2120.0,
+          "change": 55.0
         }
       ],
       "institutional": [
-        {
-          "date": "2026-12-17",
-          "foreign": -837081,
-          "investment_trust": 480506,
-          "dealer": 782404
-        },
         {
           "date": "2026-12-18",
           "foreign": 6480117,
@@ -1035,6 +1029,12 @@
           "foreign": -3410843,
           "investment_trust": -66728,
           "dealer": 437845
+        },
+        {
+          "date": "2026-12-24",
+          "foreign": 3014681,
+          "investment_trust": 134312,
+          "dealer": 652926
         }
       ],
       "eps": [
@@ -1059,34 +1059,26 @@
     "2317": {
       "name": "鴻海",
       "quote": {
-        "date": "2026-12-23",
-        "close": 219.5,
-        "change": -6.0,
-        "change_pct": -2.6607538802660753,
+        "date": "2026-12-24",
+        "close": 225.0,
+        "change": 5.5,
+        "change_pct": 2.5056947608200453,
         "volume": null
       },
       "valuation": {
-        "pe": 13.28,
+        "pe": 13.61,
         "pe_applicability": null,
-        "dividend_yield": 3.27,
+        "dividend_yield": 3.19,
         "yield_method": null,
-        "date": "2026-12-23"
+        "date": "2026-12-24"
       },
-      "foreign_5d_net": -12555925,
+      "foreign_5d_net": -24215027,
       "foreign_5d_days": 5,
       "annual_dividends": {
         "2026": 7.171792,
         "2025": 5.799983
       },
       "price_history": [
-        {
-          "date": "2026-07-01",
-          "open": 255.0,
-          "high": 255.5,
-          "low": 248.0,
-          "close": 248.0,
-          "change": -3.0
-        },
         {
           "date": "2026-07-02",
           "open": 239.0,
@@ -2038,15 +2030,17 @@
           "low": 218.0,
           "close": 219.5,
           "change": -6.0
+        },
+        {
+          "date": "2026-12-24",
+          "open": 221.0,
+          "high": 225.0,
+          "low": 219.0,
+          "close": 225.0,
+          "change": 5.5
         }
       ],
       "institutional": [
-        {
-          "date": "2026-12-17",
-          "foreign": 4635680,
-          "investment_trust": 66693,
-          "dealer": 732906
-        },
         {
           "date": "2026-12-18",
           "foreign": 2891897,
@@ -2070,6 +2064,12 @@
           "foreign": -8561453,
           "investment_trust": 8329087,
           "dealer": 366927
+        },
+        {
+          "date": "2026-12-24",
+          "foreign": -7023422,
+          "investment_trust": 12527779,
+          "dealer": 741688
         }
       ],
       "eps": [
@@ -2094,34 +2094,26 @@
     "2454": {
       "name": "聯發科",
       "quote": {
-        "date": "2026-12-23",
-        "close": 3510.0,
-        "change": -220.0,
-        "change_pct": -5.898123324396782,
+        "date": "2026-12-24",
+        "close": 3515.0,
+        "change": 5.0,
+        "change_pct": 0.14245014245014245,
         "volume": null
       },
       "valuation": {
-        "pe": 56.46,
+        "pe": 56.54,
         "pe_applicability": null,
         "dividend_yield": 1.52,
         "yield_method": null,
-        "date": "2026-12-23"
+        "date": "2026-12-24"
       },
-      "foreign_5d_net": 6000467,
+      "foreign_5d_net": 4949952,
       "foreign_5d_days": 5,
       "annual_dividends": {
         "2026": 53.500216,
         "2025": 54.000217
       },
       "price_history": [
-        {
-          "date": "2026-07-01",
-          "open": 4315.0,
-          "high": 4380.0,
-          "low": 4225.0,
-          "close": 4335.0,
-          "change": 90.0
-        },
         {
           "date": "2026-07-02",
           "open": 4200.0,
@@ -3073,15 +3065,17 @@
           "low": 3505.0,
           "close": 3510.0,
           "change": -220.0
+        },
+        {
+          "date": "2026-12-24",
+          "open": 3600.0,
+          "high": 3645.0,
+          "low": 3510.0,
+          "close": 3515.0,
+          "change": 5.0
         }
       ],
       "institutional": [
-        {
-          "date": "2026-12-17",
-          "foreign": 1550064,
-          "investment_trust": -559701,
-          "dealer": 16409
-        },
         {
           "date": "2026-12-18",
           "foreign": 1882992,
@@ -3105,6 +3099,12 @@
           "foreign": -53565,
           "investment_trust": -638301,
           "dealer": -27850
+        },
+        {
+          "date": "2026-12-24",
+          "foreign": 499549,
+          "investment_trust": -514254,
+          "dealer": 187200
         }
       ],
       "eps": [
@@ -3129,34 +3129,26 @@
     "0050": {
       "name": "元大台灣50",
       "quote": {
-        "date": "2026-12-23",
-        "close": 87.05,
-        "change": -3.4,
-        "change_pct": -3.758982863460475,
+        "date": "2026-12-24",
+        "close": 89.25,
+        "change": 2.2,
+        "change_pct": 2.5272831705916143,
         "volume": null
       },
       "valuation": {
         "pe": null,
         "pe_applicability": "不適用",
-        "dividend_yield": 1.8380241240666284,
+        "dividend_yield": 1.7927170868347342,
         "yield_method": "近12個月現金配息合計／收盤價",
-        "date": "2026-12-23"
+        "date": "2026-12-24"
       },
-      "foreign_5d_net": -27705582,
+      "foreign_5d_net": -33308218,
       "foreign_5d_days": 5,
       "annual_dividends": {
         "2026": 1.6,
         "2025": 3.06
       },
       "price_history": [
-        {
-          "date": "2026-07-01",
-          "open": 109.8,
-          "high": 109.95,
-          "low": 108.6,
-          "close": 109.35,
-          "change": 1.55
-        },
         {
           "date": "2026-07-02",
           "open": 107.2,
@@ -4108,15 +4100,17 @@
           "low": 87.05,
           "close": 87.05,
           "change": -3.4
+        },
+        {
+          "date": "2026-12-24",
+          "open": 88.7,
+          "high": 89.7,
+          "low": 88.2,
+          "close": 89.25,
+          "change": 2.2
         }
       ],
       "institutional": [
-        {
-          "date": "2026-12-17",
-          "foreign": 8559981,
-          "investment_trust": 2760000,
-          "dealer": 9399275
-        },
         {
           "date": "2026-12-18",
           "foreign": 10233925,
@@ -4140,6 +4134,12 @@
           "foreign": -36851356,
           "investment_trust": 4300000,
           "dealer": -55195282
+        },
+        {
+          "date": "2026-12-24",
+          "foreign": 2957345,
+          "investment_trust": 3188000,
+          "dealer": 13880611
         }
       ],
       "eps": []
@@ -4147,34 +4147,26 @@
     "0056": {
       "name": "元大高股息",
       "quote": {
-        "date": "2026-12-23",
-        "close": 44.32,
-        "change": -0.91,
-        "change_pct": -2.011938978554057,
+        "date": "2026-12-24",
+        "close": 44.76,
+        "change": 0.44,
+        "change_pct": 0.9927797833935018,
         "volume": null
       },
       "valuation": {
         "pe": null,
         "pe_applicability": "不適用",
-        "dividend_yield": 11.137184115523466,
+        "dividend_yield": 11.027703306523682,
         "yield_method": "近12個月現金配息合計／收盤價",
-        "date": "2026-12-23"
+        "date": "2026-12-24"
       },
-      "foreign_5d_net": -6961773,
+      "foreign_5d_net": -9072995,
       "foreign_5d_days": 5,
       "annual_dividends": {
         "2026": 4.936,
         "2025": 3.8720000000000003
       },
       "price_history": [
-        {
-          "date": "2026-07-01",
-          "open": 53.55,
-          "high": 53.55,
-          "low": 52.55,
-          "close": 52.75,
-          "change": -0.5
-        },
         {
           "date": "2026-07-02",
           "open": 51.85,
@@ -5126,15 +5118,17 @@
           "low": 44.25,
           "close": 44.32,
           "change": -0.91
+        },
+        {
+          "date": "2026-12-24",
+          "open": 44.75,
+          "high": 44.84,
+          "low": 44.27,
+          "close": 44.76,
+          "change": 0.44
         }
       ],
       "institutional": [
-        {
-          "date": "2026-12-17",
-          "foreign": 4352953,
-          "investment_trust": 0,
-          "dealer": -7569586
-        },
         {
           "date": "2026-12-18",
           "foreign": -7864114,
@@ -5158,6 +5152,12 @@
           "foreign": -2049027,
           "investment_trust": 365000,
           "dealer": -26681020
+        },
+        {
+          "date": "2026-12-24",
+          "foreign": 2241731,
+          "investment_trust": 0,
+          "dealer": -10890372
         }
       ],
       "eps": []
